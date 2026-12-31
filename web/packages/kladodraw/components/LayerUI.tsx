@@ -514,16 +514,7 @@ const LayerUI = ({
       )}
       {!device.editor.isMobile && (
         <>
-          <div
-            className="layer-ui__wrapper"
-            style={
-              appState.openSidebar &&
-              isSidebarDocked &&
-              device.editor.canFitSidebar
-                ? { width: `calc(100% - var(--right-sidebar-width))` }
-                : {}
-            }
-          >
+          <div className="layer-ui__wrapper">
             {renderWelcomeScreen && <tunnels.WelcomeScreenCenterTunnel.Out />}
             {renderFixedSideContainer()}
             <Footer

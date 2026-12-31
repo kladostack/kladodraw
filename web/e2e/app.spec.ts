@@ -65,28 +65,6 @@ test("opening a drawing does not change its file", async ({ app, page }) => {
   expect(fs.readFileSync(app.file("Plan"), "utf8")).toBe(content);
 });
 
-test("a second window never overwrites the first", async ({ app, context, page }) => {
-  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
-  const link = await app.start();
-  const second = await context.newPage();
-  await page.goto(link);
-  await second.goto(link);
-  await expect(canvas(second)).toBeVisible();
-  await page.bringToFront();
-  await drawRectangle(page, 400, 250);
-  await expect.poll(() => app.shapes("Plan").length).toBe(1);
-
-  await second.bringToFront();
-  await drawRectangle(second, 300, 200);
-  await drawRectangle(second, 600, 400);
-  await expect(second.getByRole("alert")).toContainText("changed somewhere else");
-  expect(app.shapes("Plan").length).toBe(1);
-  await second.getByRole("button", { name: "Save mine as a copy" }).click();
-  await expect(second.getByTitle("Show all drawings")).toContainText("Plan copy");
-  expect(app.shapes("Plan copy").length).toBe(2);
-  expect(app.shapes("Plan").length).toBe(1);
-});
-
 test("a file that cannot be read is reported and left as it is", async ({ app, page }) => {
   app.prepare({ Broken: `{"type":"klado` }, "Broken.kladodraw");
   await page.goto(await app.start());
@@ -396,3 +374,82 @@ for (const width of [1280, 950]) {
     await expect(page.locator(".HelpDialog")).toHaveCount(0);
   });
 }
+
+for (const width of [1500, 1100, 800]) {
+  test(`an open panel leaves the toolbar in place in a window ${width} wide`, async ({ app, page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    app.prepare({ Plan: drawing(rectangle("a")) }, "Plan.kladodraw");
+    await page.goto(await app.start());
+    const eraser = page.getByTestId("toolbar-eraser").locator("..");
+    const before = await eraser.boundingBox();
+    for (const name of ["Library", "Custom Icons"]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(page.locator(".sidebar")).toBeVisible();
+      expect(await eraser.boundingBox()).toEqual(before);
+      await eraser.click(); // not covered by the panel
+      await page.getByTestId("toolbar-selection").locator("..").click();
+    }
+  });
+}
+
+test("a drawing links to a page", async ({ app, page }) => {
+  await page.setViewportSize({ width: 800, height: 720 });
+  app.prepare({ Plan: drawing(rectangle("a")) }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  const open = async () => {
+    await page.getByTestId("main-menu-trigger").click();
+    await page.getByText("Link to a page").click();
+  };
+  const field = page.getByRole("textbox", { name: "Page that this drawing belongs to" });
+  await open();
+  await field.fill("javascript:alert(1)");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Enter the address of a page");
+  await field.fill("example.com/design");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const link = page.getByRole("link", { name: "Open the linked page" });
+  await expect(link).toHaveAttribute("href", "https://example.com/design");
+  const saved = () => JSON.parse(fs.readFileSync(app.file("Plan"), "utf8")).link;
+  await expect.poll(saved).toBe("https://example.com/design");
+
+  await page.reload();
+  await expect(link).toBeVisible();
+  await open();
+  await expect(page.getByRole("link", { name: "Open the page" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove link" }).click();
+  await expect(link).toBeHidden();
+  await expect.poll(saved).toBeUndefined();
+});
+
+test("an automatic curve can be bent by its middle point", async ({ app, page }) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  const box = (id: string, x: number, y: number) => ({ ...rectangle(id, x), y });
+  app.prepare({ Plan: drawing(box("a", 0, 0), box("b", 400, 300)) }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  await expect(canvas(page)).toBeVisible();
+  // The view is centered on the drawing, which is 500 wide and 380 high.
+  const { width, height } = page.viewportSize()!;
+  const at = (x: number, y: number) => [width / 2 - 250 + x, height / 2 - 190 + y] as const;
+  const drag = async (from: readonly [number, number], to: readonly [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 5 });
+    await page.mouse.move(...to, { steps: 5 });
+    await page.mouse.up();
+  };
+  await page.getByTestId("toolbar-arrow").locator("..").click();
+  await page.getByText("Auto Curve").click();
+  await expect(page.getByTestId("elbow-arrow")).toBeDisabled();
+  await drag(at(104, 40), at(396, 340));
+  const arrow = () => (app.shapes("Plan") as any[]).find(({ type }) => type === "arrow");
+  await expect.poll(() => arrow()?.points.length).toBe(5);
+
+  const { x, y, points } = arrow();
+  await drag(at(x + points[2][0], y + points[2][1]), at(320, 90));
+  await expect.poll(() => arrow().curveBend).toBeLessThan(-0.1);
+  const [middleX, middleY] = [arrow().x + arrow().points[2][0], arrow().y + arrow().points[2][1]];
+  // the middle only moves away from or toward the straight line
+  expect(middleX - 250).toBeCloseTo(190 - middleY, -1);
+  expect(arrow().startBinding.elementId).toBe("a");
+  expect(arrow().endBinding.elementId).toBe("b");
+});

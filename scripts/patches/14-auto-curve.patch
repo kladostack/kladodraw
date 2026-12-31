@@ -1,0 +1,1023 @@
+diff --git a/kladodraw/actions/actionLinearEditor.tsx b/kladodraw/actions/actionLinearEditor.tsx
+--- a/kladodraw/actions/actionLinearEditor.tsx
++++ b/kladodraw/actions/actionLinearEditor.tsx
+@@ -1,3 +1,4 @@
++import { isAutoCurve } from "../element/autoCurve";
+ import { DEFAULT_CATEGORIES } from "../components/CommandPalette/CommandPalette";
+ import { LinearElementEditor } from "../element/linearElementEditor";
+ import { isElbowArrow, isLinearElement } from "../element/typeChecks";
+@@ -30,7 +31,8 @@ export const actionToggleLinearEditor = register({
+       !appState.editingLinearElement &&
+       selectedElements.length === 1 &&
+       isLinearElement(selectedElements[0]) &&
+-      !isElbowArrow(selectedElements[0])
++      !isElbowArrow(selectedElements[0]) &&
++      !isAutoCurve(selectedElements[0])
+     ) {
+       return true;
+     }
+diff --git a/kladodraw/actions/actionProperties.tsx b/kladodraw/actions/actionProperties.tsx
+--- a/kladodraw/actions/actionProperties.tsx
++++ b/kladodraw/actions/actionProperties.tsx
+@@ -1,3 +1,6 @@
++import { isPathALoop } from "../shapes";
++import { canChangeRoundness } from "../scene/comparisons";
++import { isAutoCurve } from "../element/autoCurve";
+ import { isImageElement, keepsColors } from "../element/typeChecks";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import type { AppClassProperties, AppState, Primitive } from "../types";
+@@ -1330,6 +1333,20 @@ export const actionChangeVerticalAlign = register({
+   },
+ });
+ 
++/** Automatic curves have no type or edges to choose. */
++const isCurvedOnItsOwn = (
++  elements: readonly KladodrawElement[],
++  appState: AppState,
++  hasChoice: (element: KladodrawElement) => boolean,
++) => {
++  const { type: tool } = appState.activeTool;
++  const selected = getSelectedElements(elements, appState).filter(hasChoice);
++  return selected.length
++    ? selected.every(isAutoCurve)
++    : (tool === "line" || tool === "arrow") &&
++        !!appState.currentItemAutoCurve?.[tool];
++};
++
+ export const actionChangeRoundness = register({
+   name: "changeRoundness",
+   label: "Change edge roundness",
+@@ -1337,7 +1354,7 @@ export const actionChangeRoundness = register({
+   perform: (elements, appState, value) => {
+     return {
+       elements: changeProperty(elements, appState, (el) => {
+-        if (isElbowArrow(el)) {
++        if (isElbowArrow(el) || isAutoCurve(el)) {
+           return el;
+         }
+ 
+@@ -1370,7 +1387,14 @@ export const actionChangeRoundness = register({
+     );
+ 
+     return (
+-      <fieldset>
++      <fieldset
++        disabled={isCurvedOnItsOwn(
++          elements,
++          appState,
++          (element) =>
++            !isArrowElement(element) && canChangeRoundness(element.type),
++        )}
++      >
+         <legend>{t("labels.edges")}</legend>
+         <ButtonIconSelect
+           group="edges"
+@@ -1570,7 +1594,7 @@ export const actionChangeArrowType = register({
+   trackEvent: false,
+   perform: (elements, appState, value, app) => {
+     const newElements = changeProperty(elements, appState, (el) => {
+-      if (!isArrowElement(el)) {
++      if (!isArrowElement(el) || isAutoCurve(el)) {
+         return el;
+       }
+       const newElement = newElementWith(el, {
+@@ -1732,7 +1756,11 @@ export const actionChangeArrowType = register({
+   },
+   PanelComponent: ({ elements, appState, updateData }) => {
+     return (
+-      <fieldset>
++      <fieldset
++        disabled={isCurvedOnItsOwn(elements, appState, (element) =>
++          isArrowElement(element),
++        )}
++      >
+         <legend>{t("labels.arrowtypes")}</legend>
+         <ButtonIconSelect
+           group="arrowtypes"
+@@ -1835,6 +1863,87 @@ export const actionChangeAttachToShapes = register({
+   },
+ });
+ 
++export const actionChangeAutoCurve = register({
++  name: "changeAutoCurve",
++  label: "labels.autoCurve",
++  trackEvent: false,
++  perform: (elements, appState, value: boolean, app) => {
++    const elementsMap = app.scene.getNonDeletedElementsMap();
++    const selected = getSelectedElements(elements, appState).filter(
++      isLinearElement,
++    );
++    const { type: tool } = appState.activeTool;
++    const types = selected.length
++      ? selected.map(({ type }) => type)
++      : tool === "line" || tool === "arrow"
++      ? [tool]
++      : [];
++
++    app.dismissLinearEditor();
++    for (const element of selected) {
++      const { points } = element;
++      // A closed line is a shape, and its ends are the same point.
++      if (isAutoCurve(element) === value || isPathALoop(points)) {
++        continue;
++      }
++      if (isElbowArrow(element)) {
++        // first, because an elbow arrow calculates its own points
++        mutateElement(element as any, { elbowed: false });
++        mutateElement(element as any, { fixedSegments: null });
++      }
++      mutateElement(element, {
++        autoCurve: value,
++        roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
++        points: [points[0], points[points.length - 1]],
++        // Turning it on again starts with the automatic bend.
++        ...(element.curveBend == null ? {} : { curveBend: null }),
++      });
++      const label = getBoundTextElement(element, elementsMap);
++      if (label) {
++        redrawTextBoundingBox(label, element, elementsMap);
++      }
++    }
++
++    const [first] = selected;
++    return {
++      elements,
++      appState: {
++        ...appState,
++        currentItemAutoCurve: {
++          ...appState.currentItemAutoCurve,
++          ...Object.fromEntries(types.map((type) => [type, value])),
++        },
++        // The number of points changed.
++        selectedLinearElement:
++          appState.selectedLinearElement && selected.length === 1
++            ? new LinearElementEditor(first)
++            : appState.selectedLinearElement,
++      },
++      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++    };
++  },
++  PanelComponent: ({ elements, appState, updateData }) => {
++    const { type: tool } = appState.activeTool;
++    const selected = getSelectedElements(elements, appState).filter(
++      isLinearElement,
++    );
++    return (
++      <CheckboxItem
++        className="attach-to-shapes"
++        checked={
++          selected.length
++            ? selected.every(isAutoCurve)
++            : (tool === "line" || tool === "arrow") &&
++              !!appState.currentItemAutoCurve?.[tool]
++        }
++        onChange={(checked) => updateData(checked)}
++      >
++        {t("labels.autoCurve")}
++      </CheckboxItem>
++    );
++  },
++});
++
+ export const actionChangeKeepColors = register({
+   name: "changeKeepColors",
+   label: "labels.keepColors",
+diff --git a/kladodraw/actions/types.ts b/kladodraw/actions/types.ts
+--- a/kladodraw/actions/types.ts
++++ b/kladodraw/actions/types.ts
+@@ -68,6 +68,7 @@ export type ActionName =
+   | "changeArrowhead"
+   | "changeArrowType"
+   | "changeAttachToShapes"
++  | "changeAutoCurve"
+   | "changeKeepColors"
+   | "changeOpacity"
+   | "changeFontSize"
+diff --git a/kladodraw/appState.ts b/kladodraw/appState.ts
+--- a/kladodraw/appState.ts
++++ b/kladodraw/appState.ts
+@@ -155,6 +155,7 @@ const APP_STATE_STORAGE_CONF = (<
+   },
+   currentItemKeepColors: { browser: true, export: false, server: false },
+   currentItemAttach: { browser: true, export: false, server: false },
++  currentItemAutoCurve: { browser: true, export: false, server: false },
+   currentItemArrowType: {
+     browser: true,
+     export: false,
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -1,3 +1,4 @@
++import { isAutoCurve } from "../element/autoCurve";
+ import { isInitializedImageElement } from "../element/typeChecks";
+ import { useState } from "react";
+ import type { ActionManager } from "../actions/manager";
+@@ -127,7 +128,8 @@ export const SelectedShapeActions = ({
+     !appState.editingLinearElement &&
+     targetElements.length === 1 &&
+     isLinearElement(targetElements[0]) &&
+-    !isElbowArrow(targetElements[0]);
++    !isElbowArrow(targetElements[0]) &&
++    !isAutoCurve(targetElements[0]);
+ 
+   const showCropEditorAction =
+     !appState.croppingElementId &&
+@@ -176,7 +178,10 @@ export const SelectedShapeActions = ({
+ 
+       {(isLinearElementType(appState.activeTool.type) ||
+         targetElements.some(isLinearElement)) && (
+-        <>{renderAction("changeAttachToShapes")}</>
++        <>
++          {renderAction("changeAttachToShapes")}
++          {renderAction("changeAutoCurve")}
++        </>
+       )}
+ 
+       {(appState.activeTool.type === "text" ||
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -398,6 +398,7 @@ import { activeEyeDropperAtom } from "./EyeDropper";
+ import type { KladodrawElementSkeleton } from "../data/transform";
+ import { convertToKladodrawElements } from "../data/transform";
+ import type { ValueOf } from "../utility-types";
++import { isAutoCurve } from "../element/autoCurve";
+ import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
+ import { StaticCanvas, InteractiveCanvas } from "./canvases";
+ import { Renderer } from "../scene/Renderer";
+@@ -4386,7 +4387,10 @@ class App extends React.Component<AppProps, AppState> {
+                   selectedElements[0].id
+               ) {
+                 this.store.shouldCaptureIncrement();
+-                if (!isElbowArrow(selectedElement)) {
++                if (
++                  !isElbowArrow(selectedElement) &&
++                  !isAutoCurve(selectedElement)
++                ) {
+                   this.setState({
+                     editingLinearElement: new LinearElementEditor(
+                       selectedElement,
+@@ -5362,7 +5366,8 @@ class App extends React.Component<AppProps, AppState> {
+         (!this.state.editingLinearElement ||
+           this.state.editingLinearElement.elementId !==
+             selectedElements[0].id) &&
+-        !isElbowArrow(selectedElements[0])
++        !isElbowArrow(selectedElements[0]) &&
++        !isAutoCurve(selectedElements[0])
+       ) {
+         this.store.shouldCaptureIncrement();
+         this.setState({
+@@ -7771,6 +7776,10 @@ class App extends React.Component<AppProps, AppState> {
+         ? [currentItemStartArrowhead, currentItemEndArrowhead]
+         : [null, null];
+ 
++    const autoCurve = !!this.state.currentItemAutoCurve?.[elementType];
++    const arrowType = autoCurve
++      ? ARROW_TYPE.round
++      : this.state.currentItemArrowType;
+     const element =
+       elementType === "arrow"
+         ? newArrowElement({
+@@ -7778,7 +7787,7 @@ class App extends React.Component<AppProps, AppState> {
+             ...place,
+             ...this.getCurrentItemStyle(),
+             roundness:
+-              this.state.currentItemArrowType === ARROW_TYPE.round
++              arrowType === ARROW_TYPE.round
+                 ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+                 : // note, roundness doesn't have any effect for elbow arrows,
+                   // but it's best to set it to null as well
+@@ -7786,22 +7795,22 @@ class App extends React.Component<AppProps, AppState> {
+             startArrowhead,
+             endArrowhead,
+             locked: false,
+-            elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
+-            fixedSegments:
+-              this.state.currentItemArrowType === ARROW_TYPE.elbow
+-                ? []
+-                : null,
++            elbowed: arrowType === ARROW_TYPE.elbow,
++            fixedSegments: arrowType === ARROW_TYPE.elbow ? [] : null,
+           })
+         : newLinearElement({
+             type: elementType,
+             ...place,
+             ...this.getCurrentItemStyle(),
+             roundness:
+-              this.state.currentItemRoundness === "round"
++              autoCurve || this.state.currentItemRoundness === "round"
+                 ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+                 : null,
+             locked: false,
+           });
++    if (autoCurve) {
++      mutateElement(element, { autoCurve }, false);
++    }
+     const attach = this.state.currentItemAttach?.[elementType];
+     if (attach !== undefined) {
+       mutateElement(element, { attachToShapes: attach }, false);
+@@ -7832,7 +7841,10 @@ class App extends React.Component<AppProps, AppState> {
+ 
+       // Elbow arrows cannot be created by putting down points
+       // only the start and end points can be defined
+-      if (isElbowArrow(multiElement) && multiElement.points.length > 1) {
++      if (
++        (isElbowArrow(multiElement) || isAutoCurve(multiElement)) &&
++        multiElement.points.length > 1
++      ) {
+         mutateElement(multiElement, {
+           lastCommittedPoint:
+             multiElement.points[multiElement.points.length - 1],
+@@ -8755,7 +8767,10 @@ class App extends React.Component<AppProps, AppState> {
+           let dx = gridX - newElement.x;
+           let dy = gridY - newElement.y;
+ 
+-          if (shouldRotateWithDiscreteAngle(event) && points.length === 2) {
++          if (
++            shouldRotateWithDiscreteAngle(event) &&
++            (points.length === 2 || isAutoCurve(newElement))
++          ) {
+             ({ width: dx, height: dy } = getLockedLinearCursorAlignSize(
+               newElement.x,
+               newElement.y,
+@@ -8774,7 +8789,8 @@ class App extends React.Component<AppProps, AppState> {
+             );
+           } else if (
+             points.length === 2 ||
+-            (points.length > 1 && isElbowArrow(newElement))
++            (points.length > 1 &&
++              (isElbowArrow(newElement) || isAutoCurve(newElement)))
+           ) {
+             mutateElement(
+               newElement,
+diff --git a/kladodraw/components/HintViewer.tsx b/kladodraw/components/HintViewer.tsx
+--- a/kladodraw/components/HintViewer.tsx
++++ b/kladodraw/components/HintViewer.tsx
+@@ -1,3 +1,4 @@
++import { isAutoCurve } from "../element/autoCurve";
+ import { t } from "../i18n";
+ import type { AppClassProperties, Device, UIAppState } from "../types";
+ import {
+@@ -145,7 +146,9 @@ const getHints = ({
+             ? t("hints.lineEditor_pointSelected")
+             : t("hints.lineEditor_nothingSelected");
+         }
+-        return t("hints.lineEditor_info");
++        return isAutoCurve(selectedElements[0])
++          ? t("hints.autoCurve")
++          : t("hints.lineEditor_info");
+       }
+       if (
+         !appState.newElement &&
+diff --git a/kladodraw/css/styles.scss b/kladodraw/css/styles.scss
+--- a/kladodraw/css/styles.scss
++++ b/kladodraw/css/styles.scss
+@@ -208,6 +208,11 @@ body.kladodraw-cursor-resize * {
+   .welcome-screen-menu-item:focus-visible,
+   .dropdown-menu-item:focus-visible,
+   button:focus-visible,
++  fieldset:disabled .buttonList {
++    opacity: 0.4;
++    pointer-events: none;
++  }
++
+   .buttonList label:focus-within,
+   input:focus-visible {
+     outline: transparent;
+diff --git a/kladodraw/element/autoCurve.ts b/kladodraw/element/autoCurve.ts
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/element/autoCurve.ts
+@@ -0,0 +1,173 @@
++import {
++  pointFrom,
++  pointRotateRads,
++  type LocalPoint,
++  type Radians,
++} from "@kladodraw/math";
++import type { KladodrawElement, KladodrawLinearElement } from "./types";
++import { isFixedPointBinding, isLinearElement } from "./typeChecks";
++
++/** The height of the curve, as a part of the distance between the ends. */
++const HEIGHT = 0.15;
++/** Ends at almost the same height get almost no curve, so nothing jumps. */
++const HEIGHT_BY_RISE = 0.3;
++const MAX_HEIGHT = 120;
++/** An odd number, so a label sits on a point of the curve. */
++const STEPS = 4;
++
++export const isAutoCurve = (
++  element: KladodrawElement | null | undefined,
++): boolean =>
++  !!element && isLinearElement(element) && !!element.autoCurve;
++
++const MIDDLE = STEPS / 2;
++/** Closer to a straight line than this, it becomes one. */
++const STRAIGHT = 4;
++
++/** The ends can be moved, and the middle bends the curve. */
++export const isInnerCurvePoint = (
++  element: KladodrawLinearElement,
++  index: number,
++) => isAutoCurve(element) &&
++  index > 0 &&
++  index < element.points.length - 1 &&
++  index !== MIDDLE;
++
++type Vector = [number, number];
++
++/** The bend that brings the middle of the curve to a point, or next to it. */
++export const getCurveBend = (
++  first: LocalPoint,
++  last: LocalPoint,
++  middle: LocalPoint,
++): number => {
++  const [dx, dy] = [last[0] - first[0], last[1] - first[1]];
++  const distance = Math.hypot(dx, dy);
++  if (!distance) {
++    return 0;
++  }
++  const height =
++    ((first[0] + dx / 2 - middle[0]) * dy +
++      (middle[1] - first[1] - dy / 2) * dx) /
++    distance;
++  return Math.abs(height) < STRAIGHT ? 0 : height / distance;
++};
++
++/** Follows points that were changed together, such as by flipping the line. */
++export const getChangedBend = (
++  element: KladodrawLinearElement,
++  points: readonly LocalPoint[],
++): number | null => {
++  const { curveBend = null } = element;
++  if (curveBend === null || points.length !== STEPS + 1) {
++    return curveBend;
++  }
++  const bend = getCurveBend(points[0], points[STEPS], points[MIDDLE]);
++  return Math.abs(bend - curveBend) < 1e-6 ? curveBend : bend;
++};
++
++/** The bend after dragging, when the middle is what was dragged. */
++export const getDraggedBend = (
++  element: KladodrawLinearElement,
++  targets: readonly { index: number; point: LocalPoint }[],
++): { curveBend?: number } => {
++  const { points } = element;
++  const middle = targets.find(({ index }) => index === MIDDLE);
++  return isAutoCurve(element) && middle && targets.length === 1
++    ? {
++        curveBend: getCurveBend(
++          points[0],
++          points[points.length - 1],
++          middle.point,
++        ),
++      }
++    : {};
++};
++
++/** Points away from the side of the shape where the end is attached. */
++const getDirection = (
++  binding: KladodrawLinearElement["startBinding"],
++): Vector => {
++  if (!binding || !isFixedPointBinding(binding)) {
++    return [0, 0];
++  }
++  const [x, y] = binding.fixedPoint;
++  const sides: [number, Vector][] = [
++    [x, [-1, 0]],
++    [1 - x, [1, 0]],
++    [y, [0, -1]],
++    [1 - y, [0, 1]],
++  ];
++  return sides.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
++};
++
++/**
++ * Curves away from the shapes when the ends are not at the same height. The
++ * result only depends on the ends, so it can be calculated again at any time.
++ */
++export const getAutoCurvePoints = (
++  element: Pick<
++    KladodrawLinearElement,
++    "points" | "angle" | "startBinding" | "endBinding" | "curveBend"
++  >,
++): LocalPoint[] => {
++  const { points, angle } = element;
++  const first = points[0];
++  const last = points[points.length - 1];
++  const rotate = (vector: Vector, by: number) =>
++    pointRotateRads(
++      pointFrom<LocalPoint>(...vector),
++      pointFrom<LocalPoint>(0, 0),
++      by as Radians,
++    );
++
++  const [dx, dy] = rotate([last[0] - first[0], last[1] - first[1]], angle);
++  const distance = Math.hypot(dx, dy);
++  const height = Math.min(
++    distance * HEIGHT,
++    Math.abs(dy) * HEIGHT_BY_RISE,
++    MAX_HEIGHT,
++  );
++
++  let side: Vector = distance ? [-dy / distance, dx / distance] : [0, 0];
++  const start = getDirection(element.startBinding);
++  const end = getDirection(element.endBinding);
++  const sideways: Vector = [dx < 0 ? -1 : 1, 0];
++  const ahead: Vector =
++    Math.abs(dx) < Math.abs(dy) ? [0, Math.sign(dy)] : sideways;
++  const [leaveX, leaveY] = start[0] || start[1] ? start : ahead;
++  const hints: Vector[] = [
++    // around the outside, when the sides do not face each other
++    [start[0] + end[0], start[1] + end[1]],
++    // else away from the straight way out, so several lines spread apart
++    [-leaveX, -leaveY],
++    sideways,
++  ];
++  const isOutward = hints
++    .map((hint) => side[0] * hint[0] + side[1] * hint[1])
++    .find((score) => Math.abs(score) > 0.1);
++  if (isOutward !== undefined && isOutward < 0) {
++    side = [-side[0], -side[1]];
++  }
++
++  const { curveBend } = element;
++  // A bend of the user keeps its side, wherever the shapes are moved.
++  const [offsetX, offsetY] =
++    curveBend != null
++      ? [
++          -(last[1] - first[1]) * curveBend,
++          (last[0] - first[0]) * curveBend,
++        ]
++      : rotate([side[0] * height, side[1] * height], -angle);
++  return Array.from({ length: STEPS + 1 }, (_, step) => {
++    if (step === 0 || step === STEPS) {
++      return step === 0 ? first : last;
++    }
++    const at = step / STEPS;
++    const bend = 4 * at * (1 - at);
++    return pointFrom<LocalPoint>(
++      first[0] + (last[0] - first[0]) * at + offsetX * bend,
++      first[1] + (last[1] - first[1]) * at + offsetY * bend,
++    );
++  });
++};
+diff --git a/kladodraw/element/linearElementEditor.ts b/kladodraw/element/linearElementEditor.ts
+--- a/kladodraw/element/linearElementEditor.ts
++++ b/kladodraw/element/linearElementEditor.ts
+@@ -1,3 +1,9 @@
++import {
++  getAutoCurvePoints,
++  getDraggedBend,
++  isAutoCurve,
++  isInnerCurvePoint,
++} from "./autoCurve";
+ import type {
+   NonDeleted,
+   KladodrawLinearElement,
+@@ -282,7 +288,15 @@ export class LinearElementEditor {
+       ) {
+         const selectedIndex = selectedPointsIndices[0];
+         const referencePoint =
+-          element.points[selectedIndex === 0 ? 1 : selectedIndex - 1];
++          element.points[
++            isAutoCurve(element)
++              ? selectedIndex === 0
++                ? element.points.length - 1
++                : 0
++              : selectedIndex === 0
++              ? 1
++              : selectedIndex - 1
++          ];
+ 
+         const [width, height] = LinearElementEditor._getShiftLockedDelta(
+           element,
+@@ -1077,6 +1091,7 @@ export class LinearElementEditor {
+     while (--idx > -1) {
+       const p = pointHandles[idx];
+       if (
++        !isInnerCurvePoint(element, idx) &&
+         pointDistance(pointFrom(x, y), pointFrom(p[0], p[1])) * zoom.value <
+         // +1px to account for outline stroke
+         LinearElementEditor.POINT_HANDLE_SIZE + 1
+@@ -1296,12 +1311,21 @@ export class LinearElementEditor {
+           );
+         });
+ 
++    const bend = getDraggedBend(element, targetPoints);
+     LinearElementEditor._updatePoints(
+       element,
+-      nextPoints,
++      // here, because the center of a rotated line depends on all points
++      isAutoCurve(element)
++        ? getAutoCurvePoints({
++            ...element,
++            ...otherUpdates,
++            ...bend,
++            points: nextPoints,
++          })
++        : nextPoints,
+       offsetX,
+       offsetY,
+-      otherUpdates,
++      { ...otherUpdates, ...bend },
+       {
+         isDragging: targetPoints.reduce(
+           (dragging, targetPoint): boolean =>
+@@ -1417,6 +1441,7 @@ export class LinearElementEditor {
+     otherUpdates?: {
+       startBinding?: PointBinding | null;
+       endBinding?: PointBinding | null;
++      curveBend?: number;
+     },
+     options?: {
+       isDragging?: boolean;
+diff --git a/kladodraw/element/mutateElement.ts b/kladodraw/element/mutateElement.ts
+--- a/kladodraw/element/mutateElement.ts
++++ b/kladodraw/element/mutateElement.ts
+@@ -7,6 +7,7 @@ import type { Mutable } from "../utility-types";
+ import { ShapeCache } from "../scene/ShapeCache";
+ import { isElbowArrow } from "./typeChecks";
+ import { updateElbowArrowPoints } from "./elbowArrow";
++import { getAutoCurvePoints, getChangedBend, isAutoCurve } from "./autoCurve";
+ import type { Radians } from "@kladodraw/math";
+ 
+ export type ElementUpdate<TElement extends KladodrawElement> = Omit<
+@@ -69,6 +70,25 @@ export const mutateElement = <TElement extends Mutable<KladodrawElement>>(
+         },
+       ),
+     };
++  } else if (
++    isAutoCurve({ ...element, ...updates } as KladodrawElement) &&
++    (points || startBinding !== undefined || endBinding !== undefined) &&
++    (points ?? (element as any).points).length > 1
++  ) {
++    const { curveBend = points && getChangedBend(element as any, points) } =
++      updates as any;
++    const bend = curveBend == null ? {} : { curveBend };
++    const curved = getAutoCurvePoints({
++      ...element,
++      ...updates,
++      ...bend,
++    } as any);
++    updates = {
++      ...updates,
++      ...bend,
++      ...getSizeFromPoints(curved),
++      points: curved,
++    };
+   } else if (typeof points !== "undefined") {
+     updates = { ...getSizeFromPoints(points), ...updates };
+   }
+diff --git a/kladodraw/element/transformHandles.ts b/kladodraw/element/transformHandles.ts
+--- a/kladodraw/element/transformHandles.ts
++++ b/kladodraw/element/transformHandles.ts
+@@ -1,3 +1,4 @@
++import { isAutoCurve } from "./autoCurve";
+ import type {
+   ElementsMap,
+   KladodrawElement,
+@@ -275,7 +276,9 @@ export const getTransformHandles = (
+   if (
+     element.locked ||
+     // Elbow arrows cannot be rotated
+-    isElbowArrow(element)
++    isElbowArrow(element) ||
++    // Only the ends of an automatic curve can be moved
++    isAutoCurve(element)
+   ) {
+     return {};
+   }
+@@ -337,5 +340,5 @@ export const shouldShowBoundingBox = (
+     return true;
+   }
+ 
+-  return element.points.length > 2;
++  return element.points.length > 2 && !isAutoCurve(element);
+ };
+diff --git a/kladodraw/element/types.ts b/kladodraw/element/types.ts
+--- a/kladodraw/element/types.ts
++++ b/kladodraw/element/types.ts
+@@ -317,6 +317,13 @@ export type KladodrawLinearElement = _KladodrawElementBase &
+     endBinding: PointBinding | null;
+     /** Missing means that it attaches. */
+     attachToShapes?: boolean;
++    /** The points between the ends are calculated, see `getAutoCurvePoints`. */
++    autoCurve?: boolean;
++    /**
++     * How far the user bent an automatic curve, as a part of the distance
++     * between its ends. The sign is the side. Missing means automatic.
++     */
++    curveBend?: number | null;
+     startArrowhead: Arrowhead | null;
+     endArrowhead: Arrowhead | null;
+   }>;
+diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
+--- a/kladodraw/locales/en.json
++++ b/kladodraw/locales/en.json
+@@ -52,6 +52,7 @@
+     "more_options": "More options",
+     "arrowtypes": "Arrow type",
+     "attachToShapes": "Attach to shapes",
++    "autoCurve": "Auto Curve",
+     "keepColors": "Keep colors in dark mode",
+     "arrowtype_sharp": "Sharp arrow",
+     "arrowtype_round": "Curved arrow",
+@@ -338,6 +339,7 @@
+     "resize": "You can constrain proportions by holding SHIFT while resizing,\nhold ALT to resize from the center",
+     "resizeImage": "You can resize freely by holding SHIFT,\nhold ALT to resize from the center",
+     "rotate": "You can constrain angles by holding SHIFT while rotating",
++    "autoCurve": "Drag the middle point to change the curve",
+     "lineEditor_info": "Hold CtrlOrCmd and Double-click or press CtrlOrCmd + Enter to edit points",
+     "lineEditor_pointSelected": "Press Delete to remove point(s),\nCtrlOrCmd+D to duplicate, or drag to move",
+     "lineEditor_nothingSelected": "Select a point to edit (hold SHIFT to select multiple),\nor hold Alt and click to add new points",
+diff --git a/kladodraw/renderer/interactiveScene.ts b/kladodraw/renderer/interactiveScene.ts
+--- a/kladodraw/renderer/interactiveScene.ts
++++ b/kladodraw/renderer/interactiveScene.ts
+@@ -1,3 +1,4 @@
++import { isInnerCurvePoint } from "../element/autoCurve";
+ import {
+   getElementAbsoluteCoords,
+   getTransformHandlesFromCoords,
+@@ -523,7 +524,10 @@ const renderLinearPointHandles = (
+     ? POINT_HANDLE_SIZE
+     : POINT_HANDLE_SIZE / 2;
+   points.forEach((point, idx) => {
+-    if (isElbowArrow(element) && idx !== 0 && idx !== points.length - 1) {
++    if (
++      isInnerCurvePoint(element, idx) ||
++      (isElbowArrow(element) && idx !== 0 && idx !== points.length - 1)
++    ) {
+       return;
+     }
+ 
+diff --git a/kladodraw/tests/autoCurve.test.tsx b/kladodraw/tests/autoCurve.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/tests/autoCurve.test.tsx
+@@ -0,0 +1,253 @@
++import React from "react";
++import { pointFrom } from "@kladodraw/math";
++import type { LocalPoint } from "@kladodraw/math";
++import { Kladodraw } from "../index";
++import { actionFlipVertical } from "../actions/actionFlip";
++import { actionChangeAutoCurve } from "../actions/actionProperties";
++import { getAutoCurvePoints } from "../element/autoCurve";
++import type { KladodrawLinearElement } from "../element/types";
++import { API } from "./helpers/api";
++import { Keyboard, Pointer, UI } from "./helpers/ui";
++import { act, render, screen } from "./test-utils";
++
++const { h } = window;
++const mouse = new Pointer("mouse");
++
++const setAutoCurve = (value: boolean) =>
++  act(() =>
++    h.app.actionManager.executeAction(actionChangeAutoCurve, "ui", value),
++  );
++
++const curve = (
++  to: [number, number],
++  start?: [number, number],
++  end?: [number, number],
++) => {
++  const at = (fixedPoint?: [number, number]) =>
++    fixedPoint ? { elementId: "a", focus: 0, gap: 1, fixedPoint } : null;
++  return getAutoCurvePoints({
++    points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(...to)],
++    angle: 0 as any,
++    startBinding: at(start),
++    endBinding: at(end),
++  });
++};
++
++const draw = (type: "line" | "arrow", to: [number, number]) => {
++  UI.clickTool(type);
++  mouse.reset();
++  mouse.downAt(104, 50);
++  mouse.moveTo(150, 70);
++  mouse.moveTo(...to);
++  mouse.upAt(...to);
++  return h.elements[h.elements.length - 1].id;
++};
++
++const line = (id: string) =>
++  h.elements.find((element) => element.id === id) as KladodrawLinearElement;
++
++const boxes = () => {
++  const box = { type: "rectangle", width: 100, height: 100 } as const;
++  const left = API.createElement({ ...box, x: 0, y: 0 });
++  const right = API.createElement({ ...box, x: 300, y: 300 });
++  API.setElements([left, right]);
++  return [left.id, right.id];
++};
++
++describe("auto curve points", () => {
++  it("are straight for ends at the same height", () => {
++    curve([200, 0]).forEach(([, y]) => expect(y).toBeCloseTo(0));
++  });
++
++  it("spread apart between sides that face each other", () => {
++    // from the right side: first down or up, then to the right
++    const [, down] = curve([200, 200], [1, 0.5], [0, 0.5]);
++    expect(down[1]).toBeGreaterThan(down[0]);
++    const [, up] = curve([200, -200], [1, 0.5], [0, 0.5]);
++    expect(-up[1]).toBeGreaterThan(up[0]);
++    // from the bottom: first to the right, then down
++    const [, right] = curve([200, 200], [0.5, 1], [0.5, 0]);
++    expect(right[0]).toBeGreaterThan(right[1]);
++  });
++
++  it("go around the outside between neighbouring sides", () => {
++    // from the bottom to the left side: first down, then to the right
++    const [, point] = curve([200, 200], [0.5, 1], [0, 0.5]);
++    expect(point[1]).toBeGreaterThan(point[0]);
++  });
++
++  it("look the same while drawing, before the start is attached", () => {
++    expect(curve([300, 200])).toEqual(curve([300, 200], [1, 0.5], [0, 0.5]));
++    expect(curve([0, 200])).toEqual(curve([0, 200], [0.5, 1], [0.5, 0]));
++  });
++
++  it("go around the outside when both ends are on the same side", () => {
++    expect(curve([0, 200], [1, 0.5], [1, 0.5])[2][0]).toBeGreaterThan(20);
++    expect(curve([0, 200], [0, 0.5], [0, 0.5])[2][0]).toBeLessThan(-20);
++  });
++
++  it("have a limited height", () => {
++    const [x, y] = curve([3000, 3000])[2];
++    expect(Math.hypot(x - 1500, y - 1500)).toBeCloseTo(120);
++  });
++});
++
++describe("auto curve", () => {
++  beforeEach(async () => {
++    localStorage.clear();
++    await render(<Kladodraw handleKeyboardGlobally={true} />);
++    API.setAppState({ height: 1000, width: 1000 });
++  });
++
++  it.each(["line", "arrow"] as const)("is off for a new %s", (type) => {
++    const id = draw(type, [300, 300]);
++    expect(line(id).autoCurve).toBeUndefined();
++    expect(line(id).points).toHaveLength(2);
++  });
++
++  it.each(["line", "arrow"] as const)("curves a selected %s and back", (type) => {
++    const id = draw(type, [300, 300]);
++    const end = line(id).points[1];
++    setAutoCurve(true);
++    expect(line(id).points).toHaveLength(5);
++    expect(line(id).points[4]).toEqual(end);
++    expect(line(id).roundness).not.toBeNull();
++    setAutoCurve(false);
++    expect(line(id).points).toHaveLength(2);
++    Keyboard.undo();
++    expect(line(id).points).toHaveLength(5);
++  });
++
++  it("is kept for the next one, also while it is drawn", () => {
++    boxes();
++    UI.clickTool("arrow");
++    setAutoCurve(true);
++    const id = draw("arrow", [296, 350]);
++    expect(line(id)).toMatchObject({ autoCurve: true, elbowed: false });
++    expect(line(id).points).toHaveLength(5);
++    expect(line(id).endBinding).not.toBeNull();
++  });
++
++  it("follows a shape that is moved", () => {
++    const [, right] = boxes();
++    const id = draw("arrow", [296, 350]);
++    setAutoCurve(true);
++    const before = line(id).points;
++    API.setSelectedElements([h.elements.find((item) => item.id === right)!]);
++    mouse.reset();
++    mouse.downAt(350, 301);
++    for (let step = 1; step <= 10; step++) {
++      mouse.moveTo(350 + step * 10, 301 + step * 10);
++    }
++    mouse.upAt(450, 401);
++    const { points } = line(id);
++    expect(points).toHaveLength(5);
++    expect(points[4][0] - before[4][0]).toBeCloseTo(100, 0);
++    expect(points[4][1] - before[4][1]).toBeCloseTo(100, 0);
++    expect(points).toEqual(getAutoCurvePoints(line(id)));
++  });
++
++  it("turns an elbow arrow into a curve", () => {
++    boxes();
++    UI.clickTool("arrow");
++    UI.clickOnTestId("elbow-arrow");
++    const id = draw("arrow", [296, 350]);
++    expect(line(id)).toMatchObject({ elbowed: true });
++    setAutoCurve(true);
++    expect(line(id)).toMatchObject({ elbowed: false, autoCurve: true });
++    expect(line(id).points).toHaveLength(5);
++  });
++
++  it("turns off the arrow types, and only the ends can be dragged", () => {
++    const id = draw("arrow", [300, 300]);
++    const isDisabled = () =>
++      screen.getByTestId("sharp-arrow").closest("fieldset")!.disabled;
++    expect(isDisabled()).toBe(false);
++    setAutoCurve(true);
++    expect(isDisabled()).toBe(true);
++    const { x, y, points } = line(id);
++    mouse.reset();
++    mouse.downAt(x + points[4][0], y + points[4][1]);
++    mouse.moveTo(350, 320);
++    mouse.moveTo(400, 350);
++    mouse.upAt(400, 350);
++    expect(line(id).points).toHaveLength(5);
++    expect(line(id).x + line(id).points[4][0]).toBeCloseTo(400, 0);
++  });
++
++  const dragPoint = (id: string, index: number, dx: number, dy: number) => {
++    const { x, y, points } = line(id);
++    const [fromX, fromY] = [x + points[index][0], y + points[index][1]];
++    mouse.reset();
++    mouse.downAt(fromX, fromY);
++    mouse.moveTo(fromX + dx / 2, fromY + dy / 2);
++    mouse.moveTo(fromX + dx, fromY + dy);
++    mouse.upAt(fromX + dx, fromY + dy);
++  };
++
++  it("can be bent to both sides, and keeps the bend", () => {
++    const [, right] = boxes();
++    const id = draw("arrow", [296, 350]);
++    setAutoCurve(true);
++    const [first, , automatic, , last] = line(id).points;
++    // away from the straight line, and through it to the other side
++    dragPoint(id, 2, -40, 40);
++    const outside = line(id).curveBend!;
++    expect(line(id).points[2][1] - automatic[1]).toBeGreaterThan(20);
++    expect(line(id).points[0]).toEqual(first);
++    expect(line(id).points[4]).toEqual(last);
++    dragPoint(id, 2, 150, -150);
++    expect(Math.sign(line(id).curveBend!)).toBe(-Math.sign(outside));
++
++    const bend = line(id).curveBend;
++    API.setSelectedElements([h.elements.find((item) => item.id === right)!]);
++    mouse.reset();
++    mouse.downAt(350, 301);
++    mouse.moveTo(400, 200);
++    mouse.moveTo(450, 101);
++    mouse.upAt(450, 101);
++    expect(line(id).curveBend).toBe(bend);
++    expect(line(id).points).toEqual(getAutoCurvePoints(line(id)));
++
++    Keyboard.undo();
++    Keyboard.undo();
++    expect(line(id).curveBend).toBe(outside);
++  });
++
++  it("starts with the automatic bend when it is turned on again", () => {
++    const id = draw("line", [300, 300]);
++    setAutoCurve(true);
++    const automatic = line(id).points;
++    dragPoint(id, 2, 60, -60);
++    expect(line(id).points).not.toEqual(automatic);
++    setAutoCurve(false);
++    setAutoCurve(true);
++    expect(line(id).points).toEqual(automatic);
++  });
++
++  it("bends a line between ends at the same height, and mirrors it", () => {
++    const id = draw("line", [404, 50]);
++    setAutoCurve(true);
++    dragPoint(id, 2, 0, 60);
++    expect(line(id).points[2][1]).toBeCloseTo(60, 0);
++    act(() => h.app.actionManager.executeAction(actionFlipVertical));
++    const { points } = line(id);
++    expect(points[2][1] - points[0][1]).toBeCloseTo(-60, 0);
++  });
++
++  it("leaves a closed line alone", () => {
++    const shape = API.createElement({
++      type: "line",
++      points: [
++        pointFrom<LocalPoint>(0, 0),
++        pointFrom<LocalPoint>(100, 0),
++        pointFrom<LocalPoint>(100, 100),
++        pointFrom<LocalPoint>(0, 0),
++      ],
++    });
++    API.setElements([shape]);
++    API.setSelectedElements([shape]);
++    setAutoCurve(true);
++    expect(line(shape.id).points).toHaveLength(4);
++  });
++});
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -319,6 +319,8 @@ export interface AppState {
+   currentItemKeepColors?: boolean;
+   /** Whether new lines and arrows attach. They do when it is not set. */
+   currentItemAttach?: { line?: boolean; arrow?: boolean };
++  /** Whether new lines and arrows curve on their own, see `isAutoCurve`. */
++  currentItemAutoCurve?: { line?: boolean; arrow?: boolean };
+   viewBackgroundColor: string;
+   scrollX: number;
+   scrollY: number;

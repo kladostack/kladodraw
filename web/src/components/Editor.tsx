@@ -5,12 +5,17 @@ import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
 import type { Theme } from "../api";
 import { Autosave } from "../autosave";
-import type { SaveStatus } from "../autosave";
-import { fingerprintOf, serializeDrawing } from "../drawing";
+import type { Conflict, SaveStatus } from "../autosave";
+import { fingerprintOf, hasShapes, linkOf, serializeDrawing, withLink } from "../drawing";
 import type { parseDrawing, Scene } from "../drawing";
 import type { Icon } from "../icons/icon-set";
+import { findCopies } from "../sync/copies";
+import { OpenDrawingSync } from "../sync/open-drawing";
 import { SideBar } from "./SideBar";
 import { CustomIcons } from "../icons/CustomIcons";
+import { toPageLink } from "../link";
+import { LinkDialog } from "./LinkDialog";
+import { titleOf } from "../names";
 import { ICON_TYPE, placeIcon } from "../icons/place";
 
 export interface OpenDrawing {
@@ -18,29 +23,55 @@ export interface OpenDrawing {
   id: number;
   name: string;
   revision: string;
+  content: string;
   parsed: ReturnType<typeof parseDrawing>;
 }
 
-export type MenuAction = "drawings" | "new" | "import" | "rename" | "about";
+export type MenuAction = "drawings" | "new" | "import" | "rename" | "link" | "backups" | "about";
 
 const MENU: readonly { action: MenuAction; label: string }[] = [
   { action: "drawings", label: "Drawings" },
   { action: "new", label: "New drawing" },
   { action: "import", label: "Import a file" },
   { action: "rename", label: "Rename" },
+  { action: "link", label: "Link to a page" },
+  { action: "backups", label: "Backups" },
 ];
 
 const STATUS_LABELS: Record<SaveStatus["kind"], string> = {
   saved: "Saved",
   saving: "Saving",
+  merged: "Merged",
   failed: "Not saved",
-  conflict: "Not saved",
+  blocked: "Not saved",
+};
+
+const CHECK_INTERVAL = 2000;
+/** Sync tools need a while anyway, so their second files are looked for less often. */
+const CHECKS_PER_COPY_SEARCH = 5;
+
+const conflictText = ({ conflicts, settings, isCopy }: Conflict) => {
+  const things = [
+    ...(conflicts ? [conflicts === 1 ? "1 shape" : `${conflicts} shapes`] : []),
+    ...settings.map((setting) => `the ${setting}`),
+  ];
+  const what = things.join(" and ");
+  const subject = what[0].toUpperCase() + what.slice(1);
+  if (!isCopy) {
+    const verb = things.length === 1 && conflicts <= 1 ? "was" : "were";
+    return `${subject} ${verb} also changed somewhere else. Your version was kept.`;
+  }
+  const kept = [
+    conflicts > 0 && "The newest version of each shape was kept.",
+    settings.length > 0 && `This drawing kept its own ${settings.join(" and ")}.`,
+  ];
+  return `${subject} differed between the two files. ${kept.filter(Boolean).join(" ")}`;
 };
 
 const UI_OPTIONS = {
   // Files are opened and saved by this app, not by the engine.
   canvasActions: { loadScene: false, saveToActiveFile: false },
-  // From this width on, an open panel moves the toolbar aside.
+  // From this width on, a panel stays open while the canvas is used.
   dockedSidebarBreakpoint: 1000,
 };
 
@@ -60,35 +91,110 @@ interface Props {
   onMenu: (action: MenuAction) => void;
   onSceneFile: (file: File) => void;
   onKeepCopy: () => void;
-  onDiscard: () => void;
+  onError: (error: unknown) => void;
+  isLinkOpen: boolean;
+  onCloseLink: () => void;
 }
 
 export const Editor = (props: Props) => {
   const { drawing, title, theme, autosaveRef, onMenu } = props;
   const [editor, setEditor] = useState<KladodrawImperativeAPI | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [copy, setCopy] = useState("");
+  const [link, setLink] = useState(() => linkOf(drawing.parsed.unknown));
+  const syncRef = useRef<OpenDrawingSync | null>(null);
+  const [isMerging, setMerging] = useState(false);
+  const postponed = useRef(new Set<string>());
+  const editorRef = useRef<KladodrawImperativeAPI | null>(null);
+  editorRef.current = editor;
   const draggedIcon = useRef<Icon | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const shownTheme = useRef(theme);
 
   useEffect(() => {
-    const { parsed, revision } = drawing;
+    const { parsed, revision, content } = drawing;
+    const name = () => latest.current.currentName();
+    const sync = new OpenDrawingSync(() => editorRef.current, parsed.unknown, (unknown) => setLink(linkOf(unknown)));
+    syncRef.current = sync;
     const autosave = new Autosave<Scene>({
       revision,
-      fingerprint: fingerprintOf,
-      serialize: (scene) => serializeDrawing(scene, parsed.unknown),
-      write: (content, base) => api.write(latest.current.currentName(), content, base),
+      content,
+      fingerprint: (scene) => `${fingerprintOf(scene)}|${linkOf(sync.unknown)}`,
+      serialize: (scene) => serializeDrawing(scene, sync.unknown),
+      write: (next, base) => api.write(name(), next, base),
+      read: () => api.read(name()),
+      readRevision: () => api.revision(name()),
+      backup: async (reason, version) => {
+        // An empty drawing is not worth a place in the list.
+        if (reason !== "opened" || hasShapes(version)) {
+          await api.saveBackup(name(), reason, version);
+        }
+      },
+      merge: sync.merge,
+      replace: sync.replace,
+      isBusy: sync.isBusy,
+      onSave: sync.onSave,
+      onOpened: sync.onOpened,
       onStatus: setStatus,
+      onConflict: setConflict,
     });
     autosaveRef.current = autosave;
+
+    let checks = 0;
+    const check = async () => {
+      await autosave.poll();
+      if (checks++ % CHECKS_PER_COPY_SEARCH === 0) {
+        const copies = await findCopies(name(), () => editorRef.current?.getSceneElements() ?? []).catch(() => []);
+        if (autosaveRef.current === autosave) {
+          setCopy(copies.find((candidate) => !postponed.current.has(candidate)) ?? "");
+        }
+      }
+    };
+    let isChecking = false;
+    const checkOnce = () => {
+      if (!isChecking) {
+        isChecking = true;
+        void check().finally(() => (isChecking = false));
+      }
+    };
+    const timer = setInterval(checkOnce, CHECK_INTERVAL);
+    const onShow = () => document.visibilityState === "visible" && checkOnce();
+    document.addEventListener("visibilitychange", onShow);
     return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
       autosave.stop();
       if (autosaveRef.current === autosave) {
         autosaveRef.current = null;
       }
     };
   }, [drawing.id, autosaveRef]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveLink = (next: string) => {
+    const sync = syncRef.current!;
+    sync.unknown = withLink(sync.unknown, next);
+    setLink(next);
+    autosaveRef.current?.touch();
+    props.onCloseLink();
+  };
+
+  const mergeCopy = async () => {
+    setMerging(true);
+    try {
+      const { content, revision } = await api.read(copy);
+      if (await autosaveRef.current?.mergeCopy(content)) {
+        // Only the version that was merged is removed. A newer one stays.
+        await api.remove(copy, revision);
+        setCopy("");
+      }
+    } catch (error) {
+      props.onError(error);
+    } finally {
+      setMerging(false);
+    }
+  };
 
   useHandleLibrary({ kladodrawAPI: editor, adapter: libraryAdapter, validateLibraryUrl: () => false });
 
@@ -157,13 +263,18 @@ export const Editor = (props: Props) => {
     }
   };
 
-  const problem = status.kind === "failed" || status.kind === "conflict" ? status : null;
+  const page = link && toPageLink(link);
+  const problem = status.kind === "failed" || status.kind === "blocked" ? status : null;
+  const isUnsaved = problem?.kind === "failed" || (problem?.kind === "blocked" && problem.unsaved);
 
   return (
     <div className="editor">
       {problem && (
         <div className="banner" role="alert">
-          <span>{problem.message} Your latest changes are not saved.</span>
+          <span>
+            {problem.message}
+            {isUnsaved && " Your latest changes are not saved."}
+          </span>
           {problem.kind === "failed" ? (
             <button type="button" onClick={() => void autosaveRef.current?.flush()}>
               Try again
@@ -173,13 +284,39 @@ export const Editor = (props: Props) => {
               Save mine as a copy
             </button>
           )}
-          {problem.kind === "conflict" && problem.code === "changed" && (
-            <button type="button" onClick={props.onDiscard}>
-              Discard mine and load the other
-            </button>
-          )}
           <button type="button" onClick={() => download(title, autosaveRef.current?.content())}>
             Download my version
+          </button>
+        </div>
+      )}
+      {conflict && (
+        <div className="banner" role="status" aria-label="Conflict">
+          <span>{conflictText(conflict)}</span>
+          <button type="button" onClick={() => onMenu("backups")}>
+            Show backups
+          </button>
+          <button type="button" onClick={() => setConflict(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {copy && (
+        <div className="banner" role="status" aria-label="Conflicted copy">
+          <span>
+            A sync tool made a second file of this drawing, <strong>{titleOf(copy)}</strong>.
+          </span>
+          <button type="button" disabled={isMerging} onClick={() => void mergeCopy()}>
+            Merge
+          </button>
+          <button
+            type="button"
+            disabled={isMerging}
+            onClick={() => {
+              postponed.current.add(copy);
+              setCopy("");
+            }}
+          >
+            Not now
           </button>
         </div>
       )}
@@ -200,15 +337,25 @@ export const Editor = (props: Props) => {
             <DefaultSidebar docked showTitle />
             {editor && <CustomIcons editor={editor} onDrag={onDragIcon} />}
           </Kladodraw>
-          <button type="button" className="title" title="Show all drawings" onClick={() => onMenu("drawings")}>
-            <strong>{title}</strong>
-            <span className="status" data-status={status.kind} role="status">
-              {STATUS_LABELS[status.kind]}
-            </span>
-          </button>
+          <div className="title">
+            <button type="button" title="Show all drawings" onClick={() => onMenu("drawings")}>
+              <strong>{title}</strong>
+              <span className="status" data-status={status.kind} role="status">
+                {STATUS_LABELS[status.kind]}
+              </span>
+            </button>
+            {page && (
+              <a href={page} target="_blank" rel="noopener noreferrer" title={`Open ${page}`} aria-label="Open the linked page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+                </svg>
+              </a>
+            )}
+          </div>
         </div>
         {editor && <SideBar editor={editor} />}
       </div>
+      {props.isLinkOpen && <LinkDialog link={link} onSave={saveLink} onClose={props.onCloseLink} />}
     </div>
   );
 };

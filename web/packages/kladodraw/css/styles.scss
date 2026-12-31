@@ -208,6 +208,11 @@ body.kladodraw-cursor-resize * {
   .welcome-screen-menu-item:focus-visible,
   .dropdown-menu-item:focus-visible,
   button:focus-visible,
+  fieldset:disabled .buttonList {
+    opacity: 0.4;
+    pointer-events: none;
+  }
+
   .buttonList label:focus-within,
   input:focus-visible {
     outline: transparent;

@@ -1,3 +1,6 @@
+import { isPathALoop } from "../shapes";
+import { canChangeRoundness } from "../scene/comparisons";
+import { isAutoCurve } from "../element/autoCurve";
 import { isImageElement, keepsColors } from "../element/typeChecks";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppClassProperties, AppState, Primitive } from "../types";
@@ -1330,6 +1333,20 @@ export const actionChangeVerticalAlign = register({
   },
 });
 
+/** Automatic curves have no type or edges to choose. */
+const isCurvedOnItsOwn = (
+  elements: readonly KladodrawElement[],
+  appState: AppState,
+  hasChoice: (element: KladodrawElement) => boolean,
+) => {
+  const { type: tool } = appState.activeTool;
+  const selected = getSelectedElements(elements, appState).filter(hasChoice);
+  return selected.length
+    ? selected.every(isAutoCurve)
+    : (tool === "line" || tool === "arrow") &&
+        !!appState.currentItemAutoCurve?.[tool];
+};
+
 export const actionChangeRoundness = register({
   name: "changeRoundness",
   label: "Change edge roundness",
@@ -1337,7 +1354,7 @@ export const actionChangeRoundness = register({
   perform: (elements, appState, value) => {
     return {
       elements: changeProperty(elements, appState, (el) => {
-        if (isElbowArrow(el)) {
+        if (isElbowArrow(el) || isAutoCurve(el)) {
           return el;
         }
 
@@ -1370,7 +1387,14 @@ export const actionChangeRoundness = register({
     );
 
     return (
-      <fieldset>
+      <fieldset
+        disabled={isCurvedOnItsOwn(
+          elements,
+          appState,
+          (element) =>
+            !isArrowElement(element) && canChangeRoundness(element.type),
+        )}
+      >
         <legend>{t("labels.edges")}</legend>
         <ButtonIconSelect
           group="edges"
@@ -1570,7 +1594,7 @@ export const actionChangeArrowType = register({
   trackEvent: false,
   perform: (elements, appState, value, app) => {
     const newElements = changeProperty(elements, appState, (el) => {
-      if (!isArrowElement(el)) {
+      if (!isArrowElement(el) || isAutoCurve(el)) {
         return el;
       }
       const newElement = newElementWith(el, {
@@ -1732,7 +1756,11 @@ export const actionChangeArrowType = register({
   },
   PanelComponent: ({ elements, appState, updateData }) => {
     return (
-      <fieldset>
+      <fieldset
+        disabled={isCurvedOnItsOwn(elements, appState, (element) =>
+          isArrowElement(element),
+        )}
+      >
         <legend>{t("labels.arrowtypes")}</legend>
         <ButtonIconSelect
           group="arrowtypes"
@@ -1830,6 +1858,87 @@ export const actionChangeAttachToShapes = register({
         onChange={(checked) => updateData(checked)}
       >
         {t("labels.attachToShapes")}
+      </CheckboxItem>
+    );
+  },
+});
+
+export const actionChangeAutoCurve = register({
+  name: "changeAutoCurve",
+  label: "labels.autoCurve",
+  trackEvent: false,
+  perform: (elements, appState, value: boolean, app) => {
+    const elementsMap = app.scene.getNonDeletedElementsMap();
+    const selected = getSelectedElements(elements, appState).filter(
+      isLinearElement,
+    );
+    const { type: tool } = appState.activeTool;
+    const types = selected.length
+      ? selected.map(({ type }) => type)
+      : tool === "line" || tool === "arrow"
+      ? [tool]
+      : [];
+
+    app.dismissLinearEditor();
+    for (const element of selected) {
+      const { points } = element;
+      // A closed line is a shape, and its ends are the same point.
+      if (isAutoCurve(element) === value || isPathALoop(points)) {
+        continue;
+      }
+      if (isElbowArrow(element)) {
+        // first, because an elbow arrow calculates its own points
+        mutateElement(element as any, { elbowed: false });
+        mutateElement(element as any, { fixedSegments: null });
+      }
+      mutateElement(element, {
+        autoCurve: value,
+        roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
+        points: [points[0], points[points.length - 1]],
+        // Turning it on again starts with the automatic bend.
+        ...(element.curveBend == null ? {} : { curveBend: null }),
+      });
+      const label = getBoundTextElement(element, elementsMap);
+      if (label) {
+        redrawTextBoundingBox(label, element, elementsMap);
+      }
+    }
+
+    const [first] = selected;
+    return {
+      elements,
+      appState: {
+        ...appState,
+        currentItemAutoCurve: {
+          ...appState.currentItemAutoCurve,
+          ...Object.fromEntries(types.map((type) => [type, value])),
+        },
+        // The number of points changed.
+        selectedLinearElement:
+          appState.selectedLinearElement && selected.length === 1
+            ? new LinearElementEditor(first)
+            : appState.selectedLinearElement,
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ elements, appState, updateData }) => {
+    const { type: tool } = appState.activeTool;
+    const selected = getSelectedElements(elements, appState).filter(
+      isLinearElement,
+    );
+    return (
+      <CheckboxItem
+        className="attach-to-shapes"
+        checked={
+          selected.length
+            ? selected.every(isAutoCurve)
+            : (tool === "line" || tool === "arrow") &&
+              !!appState.currentItemAutoCurve?.[tool]
+        }
+        onChange={(checked) => updateData(checked)}
+      >
+        {t("labels.autoCurve")}
       </CheckboxItem>
     );
   },

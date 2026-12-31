@@ -1,3 +1,4 @@
+import { isInnerCurvePoint } from "../element/autoCurve";
 import {
   getElementAbsoluteCoords,
   getTransformHandlesFromCoords,
@@ -523,7 +524,10 @@ const renderLinearPointHandles = (
     ? POINT_HANDLE_SIZE
     : POINT_HANDLE_SIZE / 2;
   points.forEach((point, idx) => {
-    if (isElbowArrow(element) && idx !== 0 && idx !== points.length - 1) {
+    if (
+      isInnerCurvePoint(element, idx) ||
+      (isElbowArrow(element) && idx !== 0 && idx !== points.length - 1)
+    ) {
       return;
     }
 

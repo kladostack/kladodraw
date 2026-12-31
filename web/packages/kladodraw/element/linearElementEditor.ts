@@ -1,3 +1,9 @@
+import {
+  getAutoCurvePoints,
+  getDraggedBend,
+  isAutoCurve,
+  isInnerCurvePoint,
+} from "./autoCurve";
 import type {
   NonDeleted,
   KladodrawLinearElement,
@@ -282,7 +288,15 @@ export class LinearElementEditor {
       ) {
         const selectedIndex = selectedPointsIndices[0];
         const referencePoint =
-          element.points[selectedIndex === 0 ? 1 : selectedIndex - 1];
+          element.points[
+            isAutoCurve(element)
+              ? selectedIndex === 0
+                ? element.points.length - 1
+                : 0
+              : selectedIndex === 0
+              ? 1
+              : selectedIndex - 1
+          ];
 
         const [width, height] = LinearElementEditor._getShiftLockedDelta(
           element,
@@ -1077,6 +1091,7 @@ export class LinearElementEditor {
     while (--idx > -1) {
       const p = pointHandles[idx];
       if (
+        !isInnerCurvePoint(element, idx) &&
         pointDistance(pointFrom(x, y), pointFrom(p[0], p[1])) * zoom.value <
         // +1px to account for outline stroke
         LinearElementEditor.POINT_HANDLE_SIZE + 1
@@ -1296,12 +1311,21 @@ export class LinearElementEditor {
           );
         });
 
+    const bend = getDraggedBend(element, targetPoints);
     LinearElementEditor._updatePoints(
       element,
-      nextPoints,
+      // here, because the center of a rotated line depends on all points
+      isAutoCurve(element)
+        ? getAutoCurvePoints({
+            ...element,
+            ...otherUpdates,
+            ...bend,
+            points: nextPoints,
+          })
+        : nextPoints,
       offsetX,
       offsetY,
-      otherUpdates,
+      { ...otherUpdates, ...bend },
       {
         isDragging: targetPoints.reduce(
           (dragging, targetPoint): boolean =>
@@ -1417,6 +1441,7 @@ export class LinearElementEditor {
     otherUpdates?: {
       startBinding?: PointBinding | null;
       endBinding?: PointBinding | null;
+      curveBend?: number;
     },
     options?: {
       isDragging?: boolean;

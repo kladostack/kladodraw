@@ -317,6 +317,13 @@ export type KladodrawLinearElement = _KladodrawElementBase &
     endBinding: PointBinding | null;
     /** Missing means that it attaches. */
     attachToShapes?: boolean;
+    /** The points between the ends are calculated, see `getAutoCurvePoints`. */
+    autoCurve?: boolean;
+    /**
+     * How far the user bent an automatic curve, as a part of the distance
+     * between its ends. The sign is the side. Missing means automatic.
+     */
+    curveBend?: number | null;
     startArrowhead: Arrowhead | null;
     endArrowhead: Arrowhead | null;
   }>;

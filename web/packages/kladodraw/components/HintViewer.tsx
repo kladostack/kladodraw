@@ -1,3 +1,4 @@
+import { isAutoCurve } from "../element/autoCurve";
 import { t } from "../i18n";
 import type { AppClassProperties, Device, UIAppState } from "../types";
 import {
@@ -145,7 +146,9 @@ const getHints = ({
             ? t("hints.lineEditor_pointSelected")
             : t("hints.lineEditor_nothingSelected");
         }
-        return t("hints.lineEditor_info");
+        return isAutoCurve(selectedElements[0])
+          ? t("hints.autoCurve")
+          : t("hints.lineEditor_info");
       }
       if (
         !appState.newElement &&

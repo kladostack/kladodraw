@@ -2,6 +2,7 @@ import { hashElementsVersion, loadFromBlob, serializeAsJSON } from "@kladodraw/k
 import { toCurrentName } from "@kladodraw/compat";
 import type { KladodrawElement } from "@kladodraw/kladodraw/element/types";
 import type { AppState, BinaryFiles, KladodrawInitialDataState } from "@kladodraw/kladodraw/types";
+import { UnreadableDrawing } from "./unreadable";
 
 type Json = Record<string, unknown>;
 
@@ -17,12 +18,6 @@ export interface Unknown {
   appState: Json;
   elements: Json[];
   files: Json;
-}
-
-export class UnreadableDrawing extends Error {
-  constructor() {
-    super("This file is not a drawing that Kladodraw can read. It was left as it is.");
-  }
 }
 
 const DOCUMENT_KEYS = new Set(["type", "source", "elements", "appState", "files"]);
@@ -83,13 +78,14 @@ export const parseDrawing = (content: string): { data: KladodrawInitialDataState
 
 export const serializeDrawing = ({ elements, appState, files }: Scene, unknown: Unknown): string => {
   const content = serializeAsJSON(elements, appState, files, "local");
+  const { link } = unknown.document;
   // Most drawings hold nothing else, and parsing a large one again takes time.
   const nothingElse =
-    Object.keys(unknown.document).every((key) => key === "version") &&
+    Object.keys(unknown.document).every((key) => key === "version" || key === "link") &&
     !Object.keys(unknown.appState).length &&
     !unknown.elements.length;
   if (nothingElse) {
-    return content;
+    return link === undefined ? content : content.replace("{", () => `{\n  "link": ${JSON.stringify(link)},`);
   }
   const document = JSON.parse(content);
   return JSON.stringify(
@@ -110,6 +106,14 @@ export const EMPTY_DRAWING = JSON.stringify(
   null,
   2,
 );
+
+/** The page that a drawing belongs to. Older versions keep it as an unknown field. */
+export const linkOf = ({ document: { link } }: Unknown) => (typeof link === "string" ? link : "");
+
+export const withLink = (unknown: Unknown, link: string): Unknown => {
+  const { link: _, ...document } = unknown.document;
+  return { ...unknown, document: link ? { ...document, link } : document };
+};
 
 /** Changes whenever something that is saved changes. */
 export const fingerprintOf = ({ elements, appState, files }: Scene) =>
@@ -135,3 +139,5 @@ export const importDrawing = async (file: File): Promise<string> => {
   }
   return JSON.stringify({ ...parseDocument(await file.text()), type: "kladodraw" }, null, 2);
 };
+
+export const hasShapes = (content: string) => (JSON.parse(content).elements?.length ?? 0) > 0;

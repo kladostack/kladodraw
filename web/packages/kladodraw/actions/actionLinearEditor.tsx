@@ -1,3 +1,4 @@
+import { isAutoCurve } from "../element/autoCurve";
 import { DEFAULT_CATEGORIES } from "../components/CommandPalette/CommandPalette";
 import { LinearElementEditor } from "../element/linearElementEditor";
 import { isElbowArrow, isLinearElement } from "../element/typeChecks";
@@ -30,7 +31,8 @@ export const actionToggleLinearEditor = register({
       !appState.editingLinearElement &&
       selectedElements.length === 1 &&
       isLinearElement(selectedElements[0]) &&
-      !isElbowArrow(selectedElements[0])
+      !isElbowArrow(selectedElements[0]) &&
+      !isAutoCurve(selectedElements[0])
     ) {
       return true;
     }

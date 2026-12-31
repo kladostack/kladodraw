@@ -1,3 +1,4 @@
+import { isAutoCurve } from "./autoCurve";
 import type {
   ElementsMap,
   KladodrawElement,
@@ -275,7 +276,9 @@ export const getTransformHandles = (
   if (
     element.locked ||
     // Elbow arrows cannot be rotated
-    isElbowArrow(element)
+    isElbowArrow(element) ||
+    // Only the ends of an automatic curve can be moved
+    isAutoCurve(element)
   ) {
     return {};
   }
@@ -337,5 +340,5 @@ export const shouldShowBoundingBox = (
     return true;
   }
 
-  return element.points.length > 2;
+  return element.points.length > 2 && !isAutoCurve(element);
 };

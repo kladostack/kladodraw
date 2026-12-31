@@ -68,6 +68,7 @@ export type ActionName =
   | "changeArrowhead"
   | "changeArrowType"
   | "changeAttachToShapes"
+  | "changeAutoCurve"
   | "changeKeepColors"
   | "changeOpacity"
   | "changeFontSize"

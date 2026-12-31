@@ -1,0 +1,57 @@
+package server
+
+import (
+	"errors"
+	"io/fs"
+	"net/http"
+
+	"github.com/kladostack/kladodraw/internal/config"
+	"github.com/kladostack/kladodraw/internal/store"
+)
+
+func (s *Server) listBackups(_ store.Store, w http.ResponseWriter, r *http.Request) {
+	folder, _ := s.current()
+	backups, err := s.config.Backups(folder, r.PathValue("name"))
+	if err != nil {
+		failBackup(w, err)
+		return
+	}
+	reply(w, http.StatusOK, backups)
+}
+
+func (s *Server) getBackup(_ store.Store, w http.ResponseWriter, r *http.Request) {
+	folder, _ := s.current()
+	data, err := s.config.Backup(folder, r.PathValue("name"), r.PathValue("id"))
+	if err != nil {
+		failBackup(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
+// saveBackup takes the content from the page, because the file may have changed
+// again since the page read it.
+func (s *Server) saveBackup(_ store.Store, w http.ResponseWriter, r *http.Request) {
+	data, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	folder, _ := s.current()
+	if err := s.config.SaveBackup(folder, r.PathValue("name"), r.URL.Query().Get("reason"), data); err != nil {
+		failBackup(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func failBackup(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, config.ErrBackup):
+		fail(w, http.StatusBadRequest, "backup", "This backup cannot be used.")
+	case errors.Is(err, fs.ErrNotExist):
+		fail(w, http.StatusNotFound, "not-found", "This backup was removed.")
+	default:
+		fail(w, http.StatusInternalServerError, "failed", "The backup could not be read or written.")
+	}
+}
