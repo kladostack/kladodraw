@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "./api";
+import type { AppState, Theme } from "./api";
+import type { Autosave } from "./autosave";
+import { AboutDialog } from "./components/AboutDialog";
+import { DrawingsDialog } from "./components/DrawingsDialog";
+import { Editor } from "./components/Editor";
+import type { MenuAction, OpenDrawing } from "./components/Editor";
+import { FolderDialog } from "./components/FolderDialog";
+import { Modal } from "./components/Modal";
+import { RenameDialog } from "./components/RenameDialog";
+import { ORIGINAL_EXTENSIONS } from "./compat/original-format";
+import { EMPTY_DRAWING, importDrawing, parseDrawing } from "./drawing";
+import type { Scene } from "./drawing";
+import { createUnder, nameOf, titleFromFile, titleOf } from "./names";
+
+type Dialog =
+  | { kind: "folder" | "drawings" | "about" }
+  | { kind: "rename"; name: string }
+  | { kind: "message"; title: string; text: string };
+
+const IMPORT_TYPES = [".kladodraw", ...ORIGINAL_EXTENSIONS, ".json", ".png", ".svg"].join(",");
+
+const preferredTheme = (): Theme => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+const pickFile = () =>
+  new Promise<File>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = IMPORT_TYPES;
+    input.onchange = () => input.files?.[0] && resolve(input.files[0]);
+    input.click();
+  });
+
+let nextId = 1;
+
+export const App = () => {
+  const [state, setState] = useState<AppState | null>(null);
+  const [drawing, setDrawing] = useState<OpenDrawing | null>(null);
+  const [theme, setTheme] = useState<Theme>(preferredTheme);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [fatal, setFatal] = useState("");
+  const autosave = useRef<Autosave<Scene> | null>(null);
+  const drawingRef = useRef<OpenDrawing | null>(null);
+
+  const show = useCallback((next: OpenDrawing | null) => {
+    drawingRef.current = next;
+    setDrawing(next);
+  }, []);
+
+  const report = useCallback((error: unknown) => {
+    const text = error instanceof Error ? error.message : "Something went wrong.";
+    setDialog({ kind: "message", title: "This did not work", text });
+  }, []);
+
+  /** Saves the open drawing. Rejects when leaving it now would lose changes. */
+  const settle = useCallback(async () => {
+    if (autosave.current && !(await autosave.current.flush())) {
+      throw new Error("The open drawing has changes that are not saved. Solve that first.");
+    }
+  }, []);
+
+  const load = useCallback(
+    async (name: string) => {
+      const { content, revision } = await api.read(name);
+      const parsed = parseDrawing(content);
+      show({ id: nextId++, name, revision, parsed });
+      setDialog(null);
+      await api.updateSettings({ lastDrawing: name });
+    },
+    [show],
+  );
+
+  const open = useCallback(
+    async (name: string) => {
+      await settle();
+      await load(name);
+    },
+    [load, settle],
+  );
+
+  const createFrom = useCallback(
+    async (title: string, content: string) => {
+      await settle();
+      await load((await createUnder(title, content)).name);
+    },
+    [load, settle],
+  );
+
+  const importFile = useCallback(
+    async (file: File) => createFrom(titleFromFile(file.name), await importDrawing(file)),
+    [createFrom],
+  );
+
+  const enter = useCallback(
+    async (next: AppState) => {
+      setState(next);
+      if (!next.folder) {
+        setDialog({ kind: "folder" });
+        return;
+      }
+      const drawings = await api.list();
+      if (drawings.some(({ name }) => name === next.lastDrawing)) {
+        try {
+          await load(next.lastDrawing);
+          return;
+        } catch (error) {
+          report(error);
+        }
+      }
+      show(null);
+      setDialog((shown) => shown?.kind === "message" ? shown : { kind: "drawings" });
+    },
+    [load, report, show],
+  );
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    api
+      .state()
+      .then((next) => {
+        if (next.theme) {
+          setTheme(next.theme);
+        }
+        return enter(next);
+      })
+      .catch((error: ApiError) => {
+        setFatal(
+          error.code === "token"
+            ? "This page is not connected to the running app. Open the link that Kladodraw printed when it started."
+            : error.message,
+        );
+      });
+  }, [enter]);
+
+  const onMenu = useCallback(
+    (action: MenuAction) => {
+      const actions: Record<MenuAction, () => void> = {
+        drawings: () => setDialog({ kind: "drawings" }),
+        about: () => setDialog({ kind: "about" }),
+        rename: () => setDialog({ kind: "rename", name: drawingRef.current!.name }),
+        new: () => void createFrom("Untitled", EMPTY_DRAWING).catch(report),
+        import: () => void pickFile().then(importFile).catch(report),
+      };
+      actions[action]();
+    },
+    [createFrom, importFile, report],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const command = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
+      if (command && event.key === "s") {
+        event.preventDefault();
+        void autosave.current?.flush();
+      } else if (command && event.key === "o" && drawingRef.current) {
+        event.preventDefault();
+        setDialog({ kind: "drawings" });
+      }
+    };
+    const onHide = () => document.visibilityState === "hidden" && void autosave.current?.flush();
+    const onLeave = (event: BeforeUnloadEvent) => {
+      if (autosave.current?.isDirty()) {
+        void autosave.current.flush();
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("beforeunload", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("beforeunload", onLeave);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    document.title = drawing ? `${titleOf(drawing.name)} - Kladodraw` : "Kladodraw";
+  }, [drawing]);
+
+  const changeTheme = useCallback((next: Theme) => {
+    setTheme(next);
+    void api.updateSettings({ theme: next }).catch(() => {}); // only a preference
+  }, []);
+
+  const rename = async (from: string, title: string) => {
+    const to = nameOf(title);
+    const isOpen = drawingRef.current?.name === from;
+    if (to !== from) {
+      if (isOpen) {
+        await settle(); // so that no save runs under the old name
+      }
+      await api.rename(from, to);
+      if (isOpen) {
+        show({ ...drawingRef.current!, name: to });
+        await api.updateSettings({ lastDrawing: to });
+      }
+    }
+    setDialog(isOpen ? null : { kind: "drawings" });
+  };
+
+  const keepCopy = async () => {
+    const content = autosave.current?.content();
+    if (content) {
+      await load((await createUnder(`${titleOf(drawingRef.current!.name)} copy`, content)).name);
+    }
+  };
+
+  if (fatal) {
+    return <Modal title="Kladodraw">{<p role="alert">{fatal}</p>}</Modal>;
+  }
+
+  // With no drawing behind it, closing a dialog leads to the list of drawings.
+  const close = () => setDialog(drawing ? null : { kind: "drawings" });
+
+  return (
+    <>
+      {drawing && (
+        <Editor
+          key={drawing.id}
+          drawing={drawing}
+          title={titleOf(drawing.name)}
+          theme={theme}
+          currentName={() => drawingRef.current?.name ?? drawing.name}
+          autosaveRef={autosave}
+          onTheme={changeTheme}
+          onMenu={onMenu}
+          onSceneFile={(file) => void importFile(file).catch(report)}
+          onKeepCopy={() => void keepCopy().catch(report)}
+          onDiscard={() => void load(drawing.name).catch(report)}
+        />
+      )}
+      {dialog?.kind === "folder" && (
+        <FolderDialog
+          current={state?.folder ?? ""}
+          missing={state?.savedFolder}
+          onChosen={(next) => {
+            setDialog(null);
+            void enter(next).catch(report);
+          }}
+          onClose={state?.folder ? close : undefined}
+        />
+      )}
+      {dialog?.kind === "drawings" && (
+        <DrawingsDialog
+          folder={state?.folder ?? ""}
+          open={drawing?.name ?? null}
+          onOpen={(name) => void (name === drawing?.name ? close() : open(name).catch(report))}
+          onRename={(name) => setDialog({ kind: "rename", name })}
+          onNew={() => onMenu("new")}
+          onChangeFolder={() => void settle().then(() => setDialog({ kind: "folder" }), report)}
+          onClose={drawing ? close : undefined}
+        />
+      )}
+      {dialog?.kind === "rename" && (
+        <RenameDialog name={dialog.name} onRename={(title) => rename(dialog.name, title)} onClose={close} />
+      )}
+      {dialog?.kind === "about" && <AboutDialog onClose={close} />}
+      {dialog?.kind === "message" && (
+        <Modal title={dialog.title} onClose={close}>
+          <p role="alert">{dialog.text}</p>
+        </Modal>
+      )}
+    </>
+  );
+};

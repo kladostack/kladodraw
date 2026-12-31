@@ -15,11 +15,60 @@ browser page <- /api on 127.0.0.1 -> Go binary -> Store -> local folder
                                                         -> Google Drive
 ```
 
-## Status
+## Repository layout
 
-The project is at its start and holds no code yet. Add the repository layout and
-the build, test, and run commands here in the change that creates them. List
-only what exists.
+```
+main.go                    flags, start the server, open the browser
+internal/server/           page, API, session token, Host and Origin checks
+internal/store/            Store interface, and local/ for a folder
+internal/config/           settings and shape library of the user
+internal/atomicfile/       writes that a crash cannot leave half done
+internal/platform/         browser, config folder, and drives by system
+web/src/                   the page: dialogs, editor, autosave, file format
+web/src/compat/            opens files of the original project
+web/packages/              the imported drawing engine, never edited by hand
+web/e2e/                   end-to-end tests against the real binary
+web/notices.ts             builds THIRD_PARTY_NOTICES.md
+scripts/import-upstream.sh copies, renames, and patches the engine
+scripts/patches/           our changes to the engine
+scripts/licenses/          license texts that no package brings along
+```
+
+`web/dist` and `bin` are build output.
+
+## Commands
+
+Go 1.26 and Node.js 24 or newer are needed. Commands that start with `npm` run
+in the `web` folder. Run `npm ci` there first.
+
+| Task | Command |
+|---|---|
+| Build the page | `npm run build` |
+| Build the binary, after the page | `go build -o bin/kladodraw .` |
+| Run | `bin/kladodraw`, with `--no-browser` to only print the link and `--port` for a fixed port |
+| Go tests | `go vet ./... && go test ./...` |
+| Type check | `npm run typecheck` |
+| Page tests | `npm run test:app` |
+| Engine tests | `npm run test:engine` |
+| End-to-end tests | `npx playwright install --only-shell chromium` once, then `npm run test:e2e` |
+| Name and notice checks | `scripts/check-names.sh` and `scripts/check-notices.sh` |
+| Update the notices | `npm run notices` |
+| Import the engine again | `scripts/import-upstream.sh`, then `npm install` |
+
+To work on the page with live reload, run `bin/kladodraw --no-browser --port 8099`
+and `npm run dev`. Open the printed link with the port of the dev server.
+
+### Change the engine
+
+Every change to `web/packages` is a patch, because an import replaces the folder.
+
+1. Edit the file in `web/packages` and run the engine tests.
+2. Write the renamed copy without patches with
+   `scripts/import-upstream.sh --base <folder>`, and apply the existing patches
+   to it.
+3. Save the difference to `web/packages` as a patch in `scripts/patches`, one
+   patch per purpose. Paths start with `a/` and `b/`.
+4. Run `scripts/import-upstream.sh`. It must reproduce your edit.
 
 ## Hard rules
 

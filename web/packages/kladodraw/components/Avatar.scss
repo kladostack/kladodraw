@@ -1,0 +1,7 @@
+@import "../css/variables.module.scss";
+
+.kladodraw {
+  .Avatar {
+    @include avatarStyles;
+  }
+}

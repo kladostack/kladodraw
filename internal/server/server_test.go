@@ -1,0 +1,199 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/kladostack/kladodraw/internal/config"
+)
+
+const host = "127.0.0.1:8099"
+
+type app struct {
+	*testing.T
+	server  *Server
+	handler http.Handler
+	folder  string
+}
+
+func start(t *testing.T) *app {
+	t.Helper()
+	dir, err := config.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "assets/a.js": {Data: []byte("1")}}
+	s := New(page, dir, "8099")
+	a := &app{T: t, server: s, handler: s.Handler(), folder: t.TempDir()}
+	t.Cleanup(func() { _ = s.Close(); _ = dir.Close() })
+	return a
+}
+
+func (a *app) do(method, path, body string, headers ...string) *httptest.ResponseRecorder {
+	a.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = host
+	r.Header.Set("Authorization", "Bearer "+a.server.Token())
+	for i := 0; i < len(headers); i += 2 {
+		if headers[i] == "Host" {
+			r.Host = headers[i+1]
+		} else {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+	}
+	w := httptest.NewRecorder()
+	a.handler.ServeHTTP(w, r)
+	return w
+}
+
+func (a *app) want(w *httptest.ResponseRecorder, status int) *httptest.ResponseRecorder {
+	a.Helper()
+	if w.Code != status {
+		a.Fatalf("status %d, want %d: %s", w.Code, status, w.Body)
+	}
+	return w
+}
+
+func (a *app) choose() {
+	a.Helper()
+	body, _ := json.Marshal(map[string]string{"path": a.folder})
+	a.want(a.do("PUT", "/api/folder", string(body)), 200)
+}
+
+func TestEveryAPICallNeedsTheToken(t *testing.T) {
+	a := start(t)
+	a.choose()
+	calls := [][2]string{
+		{"GET", "/api/state"}, {"PATCH", "/api/settings"}, {"GET", "/api/folders"}, {"PUT", "/api/folder"},
+		{"GET", "/api/library"}, {"PUT", "/api/library"}, {"GET", "/api/drawings"}, {"GET", "/api/drawings/a.kladodraw"},
+		{"PUT", "/api/drawings/a.kladodraw"}, {"POST", "/api/drawings/a.kladodraw/rename"}, {"GET", "/api/unknown"},
+	}
+	for _, call := range calls {
+		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.Token()} {
+			w := a.do(call[0], call[1], "{}", "Authorization", token)
+			if w.Code != http.StatusUnauthorized {
+				t.Errorf("%s %s with a wrong token: %d", call[0], call[1], w.Code)
+			}
+		}
+	}
+}
+
+func TestOtherWebsitesAreRejected(t *testing.T) {
+	a := start(t)
+	for _, bad := range [][]string{
+		{"Host", "example.com"},
+		{"Host", "example.com:8099"},
+		{"Host", "127.0.0.1:1"},
+		{"Origin", "http://example.com"},
+		{"Origin", "http://127.0.0.1:1"},
+		{"Origin", "null"},
+	} {
+		a.want(a.do("GET", "/api/state", "", bad...), http.StatusForbidden)
+		a.want(a.do("GET", "/", "", bad...), http.StatusForbidden)
+	}
+	a.want(a.do("GET", "/api/state", "", "Origin", "http://"+host), 200)
+	a.want(a.do("GET", "/api/state", "", "Host", "localhost:8099", "Origin", "http://localhost:8099"), 200)
+}
+
+func TestPageHasAContentSecurityPolicy(t *testing.T) {
+	a := start(t)
+	w := a.want(a.do("GET", "/", "", "Authorization", ""), 200)
+	policy := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(policy, "default-src 'none'") || strings.Contains(policy, "http") {
+		t.Fatalf("policy = %q", policy)
+	}
+	if strings.Contains(w.Body.String(), a.server.Token()) {
+		t.Fatal("the page holds the token")
+	}
+	a.want(a.do("GET", "/assets/a.js", ""), 200)
+	a.want(a.do("GET", "/assets", ""), 404)
+	a.want(a.do("GET", "/missing", ""), 404)
+}
+
+func TestSaveNeedsTheVersionItReplaces(t *testing.T) {
+	a := start(t)
+	a.want(a.do("GET", "/api/drawings", ""), http.StatusConflict) // no folder yet
+	a.choose()
+	const path = "/api/drawings/Plan%20A.kladodraw"
+	a.want(a.do("PUT", path, `{}`), http.StatusPreconditionRequired)
+	first := a.want(a.do("PUT", path, `{"a":1}`, "If-None-Match", "*"), 204).Header().Get("ETag")
+	a.want(a.do("PUT", path, `{"a":2}`, "If-None-Match", "*"), http.StatusConflict)
+	second := a.want(a.do("PUT", path, `{"a":2}`, "If-Match", first), 204).Header().Get("ETag")
+	a.want(a.do("PUT", path, `{"a":3}`, "If-Match", first), http.StatusConflict)
+
+	w := a.want(a.do("GET", path, ""), 200)
+	if w.Body.String() != `{"a":2}` || w.Header().Get("ETag") != second {
+		t.Fatalf("drawing = %s, %s", w.Body, w.Header().Get("ETag"))
+	}
+}
+
+func TestCutOffSaveIsRejected(t *testing.T) {
+	a := start(t)
+	a.choose()
+	const path = "/api/drawings/a.kladodraw"
+	revision := a.want(a.do("PUT", path, `{"a":1}`, "If-None-Match", "*"), 204).Header().Get("ETag")
+	for _, body := range []string{"", `{"a":`} {
+		a.want(a.do("PUT", path, body, "If-Match", revision), http.StatusBadRequest)
+	}
+	if data, _ := os.ReadFile(filepath.Join(a.folder, "a.kladodraw")); string(data) != `{"a":1}` {
+		t.Fatalf("drawing = %s", data)
+	}
+}
+
+func TestEscapedNamesStayInsideTheFolder(t *testing.T) {
+	a := start(t)
+	a.choose()
+	secret := filepath.Join(filepath.Dir(a.folder), "secret.kladodraw")
+	if err := os.WriteFile(secret, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"..%2Fsecret.kladodraw", "..%5Csecret.kladodraw", "%2E%2E%2Fsecret.kladodraw"} {
+		a.want(a.do("GET", "/api/drawings/"+name, ""), http.StatusNotFound)
+	}
+}
+
+func TestFolderListHoldsNoFiles(t *testing.T) {
+	a := start(t)
+	for _, name := range []string{"b", "A", ".hidden"} {
+		if err := os.Mkdir(filepath.Join(a.folder, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(a.folder, "file.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := a.want(a.do("GET", "/api/folders?path="+strings.ReplaceAll(a.folder, `\`, "%5C"), ""), 200)
+	var list folderList
+	if err := json.Unmarshal(r.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Folders) != 2 || filepath.Base(list.Folders[0]) != "A" || list.Parent != filepath.Dir(a.folder) {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestMissingFolderIsReported(t *testing.T) {
+	a := start(t)
+	a.choose()
+	path := filepath.Join(a.folder, "gone")
+	body, _ := json.Marshal(map[string]any{"path": path})
+	a.want(a.do("PUT", "/api/folder", string(body)), http.StatusNotFound)
+	create, _ := json.Marshal(map[string]any{"path": path, "create": true})
+	a.want(a.do("PUT", "/api/folder", string(create)), 200)
+	a.want(a.do("PUT", "/api/folder", `{"path":"relative"}`), http.StatusBadRequest)
+
+	if err := os.Remove(path); err != nil {
+		t.Skip(err) // Windows keeps an open folder
+	}
+	restarted := New(fstest.MapFS{}, a.server.config, "8099")
+	b := &app{T: t, server: restarted, handler: restarted.Handler()}
+	if w := b.want(b.do("GET", "/api/state", ""), 200); !strings.Contains(w.Body.String(), `"savedFolder"`) {
+		t.Fatalf("state = %s", w.Body)
+	}
+}

@@ -1,0 +1,557 @@
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -41,15 +41,11 @@ import {
+ import "./Actions.scss";
+ import DropdownMenu from "./dropdownMenu/DropdownMenu";
+ import {
+-  EmbedIcon,
+   extraToolsIcon,
+   frameToolIcon,
+-  mermaidLogoIcon,
+   laserPointerToolIcon,
+-  MagicIcon,
+ } from "./icons";
+ import { KEYS } from "../keys";
+-import { useTunnels } from "../context/tunnels";
+ import { CLASSES } from "../constants";
+ import { alignActionsPredicate } from "../actions/actionAlign";
+ 
+@@ -283,8 +279,6 @@ export const ShapesSwitcher = ({
+   const laserToolSelected = activeTool.type === "laser";
+   const embeddableToolSelected = activeTool.type === "embeddable";
+ 
+-  const { TTDDialogTriggerTunnel } = useTunnels();
+-
+   return (
+     <>
+       {SHAPES.map(({ value, icon, key, numericKey, fillable }, index) => {
+@@ -368,14 +362,6 @@ export const ShapesSwitcher = ({
+           >
+             {t("toolBar.frame")}
+           </DropdownMenu.Item>
+-          <DropdownMenu.Item
+-            onSelect={() => app.setActiveTool({ type: "embeddable" })}
+-            icon={EmbedIcon}
+-            data-testid="toolbar-embeddable"
+-            selected={embeddableToolSelected}
+-          >
+-            {t("toolBar.embeddable")}
+-          </DropdownMenu.Item>
+           <DropdownMenu.Item
+             onSelect={() => app.setActiveTool({ type: "laser" })}
+             icon={laserPointerToolIcon}
+@@ -385,29 +371,6 @@ export const ShapesSwitcher = ({
+           >
+             {t("toolBar.laser")}
+           </DropdownMenu.Item>
+-          <div style={{ margin: "6px 0", fontSize: 14, fontWeight: 600 }}>
+-            Generate
+-          </div>
+-          {app.props.aiEnabled !== false && <TTDDialogTriggerTunnel.Out />}
+-          <DropdownMenu.Item
+-            onSelect={() => app.setOpenDialog({ name: "ttd", tab: "mermaid" })}
+-            icon={mermaidLogoIcon}
+-            data-testid="toolbar-embeddable"
+-          >
+-            {t("toolBar.mermaidToKladodraw")}
+-          </DropdownMenu.Item>
+-          {app.props.aiEnabled !== false && app.plugins.diagramToCode && (
+-            <>
+-              <DropdownMenu.Item
+-                onSelect={() => app.onMagicframeToolSelect()}
+-                icon={MagicIcon}
+-                data-testid="toolbar-magicframe"
+-              >
+-                {t("toolBar.magicframe")}
+-                <DropdownMenu.Item.Badge>AI</DropdownMenu.Item.Badge>
+-              </DropdownMenu.Item>
+-            </>
+-          )}
+         </DropdownMenu.Content>
+       </DropdownMenu>
+     </>
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -433,7 +433,6 @@ import {
+ import { getShortcutFromShortcutName } from "../actions/shortcuts";
+ import { actionTextAutoResize } from "../actions/actionTextAutoResize";
+ import { getVisibleSceneBounds } from "../element/bounds";
+-import { isMaybeMermaidDefinition } from "../mermaid";
+ import NewElementCanvas from "./canvases/NewElementCanvas";
+ import {
+   FlowChartCreator,
+@@ -3107,31 +3106,6 @@ class App extends React.Component<AppProps, AppState> {
+           retainSeed: isPlainPaste,
+         });
+       } else if (data.text) {
+-        if (data.text && isMaybeMermaidDefinition(data.text)) {
+-          const api = await import("@kladodraw/mermaid-to-kladodraw");
+-
+-          try {
+-            const { elements: skeletonElements, files = {} } =
+-              await api.parseMermaidToKladodraw(data.text);
+-
+-            const elements = convertToKladodrawElements(skeletonElements, {
+-              regenerateIds: true,
+-            });
+-
+-            this.addElementsFromPasteOrLibrary({
+-              elements,
+-              files,
+-              position: "cursor",
+-            });
+-
+-            return;
+-          } catch (err: any) {
+-            console.warn(
+-              `parsing pasted text as mermaid definition failed: ${err.message}`,
+-            );
+-          }
+-        }
+-
+         const nonEmptyLines = normalizeEOL(data.text)
+           .split(/\n+/)
+           .map((s) => s.trim())
+diff --git a/kladodraw/components/BraveMeasureTextError.tsx b/kladodraw/components/BraveMeasureTextError.tsx
+--- a/kladodraw/components/BraveMeasureTextError.tsx
++++ b/kladodraw/components/BraveMeasureTextError.tsx
+@@ -18,22 +18,7 @@ const BraveMeasureTextError = () => {
+       <p>
+         <Trans
+           i18nKey="errors.brave_measure_text_error.line3"
+-          link={(el) => (
+-            <a href="http://docs.kladodraw.example/docs/@kladodraw/kladodraw/faq#turning-off-aggresive-block-fingerprinting-in-brave-browser">
+-              {el}
+-            </a>
+-          )}
+-        />
+-      </p>
+-      <p>
+-        <Trans
+-          i18nKey="errors.brave_measure_text_error.line4"
+-          issueLink={(el) => (
+-            <a href="https://github.com/kladodraw/kladodraw/issues/new">
+-              {el}
+-            </a>
+-          )}
+-          discordLink={(el) => <a href="https://discord.gg/UexuTaE">{el}.</a>}
++          link={(el) => <>{el}</>}
+         />
+       </p>
+     </div>
+diff --git a/kladodraw/components/CommandPalette/CommandPalette.tsx b/kladodraw/components/CommandPalette/CommandPalette.tsx
+--- a/kladodraw/components/CommandPalette/CommandPalette.tsx
++++ b/kladodraw/components/CommandPalette/CommandPalette.tsx
+@@ -24,8 +24,6 @@ import {
+   boltIcon,
+   bucketFillIcon,
+   ExportImageIcon,
+-  mermaidLogoIcon,
+-  brainIconThin,
+   LibraryIcon,
+ } from "../icons";
+ import fuzzy from "fuzzy";
+@@ -507,48 +505,6 @@ function CommandPaletteInner({
+             app.toggleLock();
+           },
+         },
+-        {
+-          label: `${t("labels.textToDiagram")}...`,
+-          category: DEFAULT_CATEGORIES.tools,
+-          icon: brainIconThin,
+-          viewMode: false,
+-          predicate: appProps.aiEnabled,
+-          perform: () => {
+-            setAppState((state) => ({
+-              ...state,
+-              openDialog: {
+-                name: "ttd",
+-                tab: "text-to-diagram",
+-              },
+-            }));
+-          },
+-        },
+-        {
+-          label: `${t("toolBar.mermaidToKladodraw")}...`,
+-          category: DEFAULT_CATEGORIES.tools,
+-          icon: mermaidLogoIcon,
+-          viewMode: false,
+-          predicate: appProps.aiEnabled,
+-          perform: () => {
+-            setAppState((state) => ({
+-              ...state,
+-              openDialog: {
+-                name: "ttd",
+-                tab: "mermaid",
+-              },
+-            }));
+-          },
+-        },
+-        // {
+-        //   label: `${t("toolBar.magicframe")}...`,
+-        //   category: DEFAULT_CATEGORIES.tools,
+-        //   icon: MagicIconThin,
+-        //   viewMode: false,
+-        //   predicate: appProps.aiEnabled,
+-        //   perform: () => {
+-        //     app.onMagicframeToolSelect();
+-        //   },
+-        // },
+       ];
+ 
+       const allCommands = [
+diff --git a/kladodraw/components/Dialog.tsx b/kladodraw/components/Dialog.tsx
+--- a/kladodraw/components/Dialog.tsx
++++ b/kladodraw/components/Dialog.tsx
+@@ -61,6 +61,9 @@ export const Dialog = (props: DialogProps) => {
+       if (focusableElements.length > 0 && props.autofocus !== false) {
+         // If there's an element other than close, focus it.
+         (focusableElements[1] || focusableElements[0]).focus();
++      } else if (props.autofocus !== false) {
++        // Without focus in the dialog, Escape would not close it.
++        islandNode.closest<HTMLElement>(".Modal__content")?.focus();
+       }
+     });
+ 
+diff --git a/kladodraw/components/HelpDialog.tsx b/kladodraw/components/HelpDialog.tsx
+--- a/kladodraw/components/HelpDialog.tsx
++++ b/kladodraw/components/HelpDialog.tsx
+@@ -5,52 +5,10 @@ import { KEYS } from "../keys";
+ import { Dialog } from "./Dialog";
+ import { getShortcutKey } from "../utils";
+ import "./HelpDialog.scss";
+-import { ExternalLinkIcon, GithubIcon, youtubeIcon } from "./icons";
+ import { probablySupportsClipboardBlob } from "../clipboard";
+ import { isDarwin, isFirefox, isWindows } from "../constants";
+ import { getShortcutFromShortcutName } from "../actions/shortcuts";
+ 
+-const Header = () => (
+-  <div className="HelpDialog__header">
+-    <a
+-      className="HelpDialog__btn"
+-      href="https://docs.kladodraw.example"
+-      target="_blank"
+-      rel="noopener noreferrer"
+-    >
+-      <div className="HelpDialog__link-icon">{ExternalLinkIcon}</div>
+-      {t("helpDialog.documentation")}
+-    </a>
+-    <a
+-      className="HelpDialog__btn"
+-      href="https://plus.kladodraw.example/blog"
+-      target="_blank"
+-      rel="noopener noreferrer"
+-    >
+-      <div className="HelpDialog__link-icon">{ExternalLinkIcon}</div>
+-      {t("helpDialog.blog")}
+-    </a>
+-    <a
+-      className="HelpDialog__btn"
+-      href="https://github.com/kladodraw/kladodraw/issues"
+-      target="_blank"
+-      rel="noopener noreferrer"
+-    >
+-      <div className="HelpDialog__link-icon">{GithubIcon}</div>
+-      {t("helpDialog.github")}
+-    </a>
+-    <a
+-      className="HelpDialog__btn"
+-      href="https://youtube.com/@kladodraw"
+-      target="_blank"
+-      rel="noopener noreferrer"
+-    >
+-      <div className="HelpDialog__link-icon">{youtubeIcon}</div>
+-      YouTube
+-    </a>
+-  </div>
+-);
+-
+ const Section = (props: { title: string; children: React.ReactNode }) => (
+   <>
+     <h3>{props.title}</h3>
+@@ -131,7 +89,6 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
+         title={t("helpDialog.title")}
+         className={"HelpDialog"}
+       >
+-        <Header />
+         <Section title={t("helpDialog.shortcuts")}>
+           <ShortcutIsland
+             className="HelpDialog__island--tools"
+diff --git a/kladodraw/components/LayerUI.tsx b/kladodraw/components/LayerUI.tsx
+--- a/kladodraw/components/LayerUI.tsx
++++ b/kladodraw/components/LayerUI.tsx
+@@ -51,7 +51,6 @@ import { mutateElement } from "../element/mutateElement";
+ import { ShapeCache } from "../scene/ShapeCache";
+ import Scene from "../scene/Scene";
+ import { LaserPointerButton } from "./LaserPointerButton";
+-import { TTDDialog } from "./TTDDialog/TTDDialog";
+ import { Stats } from "./Stats";
+ import { actionToggleStats } from "../actions";
+ import ElementLinkDialog from "./ElementLinkDialog";
+@@ -99,10 +98,6 @@ const DefaultMainMenu: React.FC<{
+       <MainMenu.DefaultItems.Help />
+       <MainMenu.DefaultItems.ClearCanvas />
+       <MainMenu.Separator />
+-      <MainMenu.Group title="Kladodraw links">
+-        <MainMenu.DefaultItems.Socials />
+-      </MainMenu.Group>
+-      <MainMenu.Separator />
+       <MainMenu.DefaultItems.ToggleTheme />
+       <MainMenu.DefaultItems.ChangeCanvasBackground />
+     </MainMenu>
+@@ -406,7 +401,6 @@ const LayerUI = ({
+         {t("toolBar.library")}
+       </DefaultSidebar.Trigger>
+       <DefaultOverwriteConfirmDialog />
+-      {appState.openDialog?.name === "ttd" && <TTDDialog __fallback />}
+       {/* ------------------------------------------------------------------ */}
+ 
+       {appState.isLoading && <LoadingMessage delay={250} />}
+diff --git a/kladodraw/components/LibraryMenuControlButtons.tsx b/kladodraw/components/LibraryMenuControlButtons.tsx
+--- a/kladodraw/components/LibraryMenuControlButtons.tsx
++++ b/kladodraw/components/LibraryMenuControlButtons.tsx
+@@ -1,5 +1,4 @@
+ import type { KladodrawProps, UIAppState } from "../types";
+-import LibraryMenuBrowseButton from "./LibraryMenuBrowseButton";
+ import clsx from "clsx";
+ 
+ export const LibraryMenuControlButtons = ({
+@@ -22,11 +21,6 @@ export const LibraryMenuControlButtons = ({
+       className={clsx("library-menu-control-buttons", className)}
+       style={style}
+     >
+-      <LibraryMenuBrowseButton
+-        id={id}
+-        libraryReturnUrl={libraryReturnUrl}
+-        theme={theme}
+-      />
+       {children}
+     </div>
+   );
+diff --git a/kladodraw/components/LibraryMenuHeaderContent.tsx b/kladodraw/components/LibraryMenuHeaderContent.tsx
+--- a/kladodraw/components/LibraryMenuHeaderContent.tsx
++++ b/kladodraw/components/LibraryMenuHeaderContent.tsx
+@@ -11,14 +11,12 @@ import {
+   DotsIcon,
+   ExportIcon,
+   LoadIcon,
+-  publishIcon,
+   TrashIcon,
+ } from "./icons";
+ import { ToolButton } from "./ToolButton";
+ import { fileOpen } from "../data/filesystem";
+ import { muteFSAbortError } from "../utils";
+ import ConfirmDialog from "./ConfirmDialog";
+-import PublishLibrary from "./PublishLibrary";
+ import { Dialog } from "./Dialog";
+ import DropdownMenu from "./dropdownMenu/DropdownMenu";
+ import { isLibraryMenuOpenAtom } from "./LibraryMenu";
+@@ -94,63 +92,6 @@ export const LibraryDropdownMenuButton: React.FC<{
+     ? t("buttons.remove")
+     : t("buttons.resetLibrary");
+ 
+-  const [showPublishLibraryDialog, setShowPublishLibraryDialog] =
+-    useState(false);
+-  const [publishLibSuccess, setPublishLibSuccess] = useState<null | {
+-    url: string;
+-    authorName: string;
+-  }>(null);
+-  const renderPublishSuccess = useCallback(() => {
+-    return (
+-      <Dialog
+-        onCloseRequest={() => setPublishLibSuccess(null)}
+-        title={t("publishSuccessDialog.title")}
+-        className="publish-library-success"
+-        size="small"
+-      >
+-        <p>
+-          <Trans
+-            i18nKey="publishSuccessDialog.content"
+-            authorName={publishLibSuccess!.authorName}
+-            link={(el) => (
+-              <a
+-                href={publishLibSuccess?.url}
+-                target="_blank"
+-                rel="noopener noreferrer"
+-              >
+-                {el}
+-              </a>
+-            )}
+-          />
+-        </p>
+-        <ToolButton
+-          type="button"
+-          title={t("buttons.close")}
+-          aria-label={t("buttons.close")}
+-          label={t("buttons.close")}
+-          onClick={() => setPublishLibSuccess(null)}
+-          data-testid="publish-library-success-close"
+-          className="publish-library-success-close"
+-        />
+-      </Dialog>
+-    );
+-  }, [setPublishLibSuccess, publishLibSuccess]);
+-
+-  const onPublishLibSuccess = (
+-    data: { url: string; authorName: string },
+-    libraryItems: LibraryItems,
+-  ) => {
+-    setShowPublishLibraryDialog(false);
+-    setPublishLibSuccess({ url: data.url, authorName: data.authorName });
+-    const nextLibItems = libraryItems.slice();
+-    nextLibItems.forEach((libItem) => {
+-      if (selectedItems.includes(libItem.id)) {
+-        libItem.status = "published";
+-      }
+-    });
+-    library.setLibrary(nextLibItems);
+-  };
+-
+   const onLibraryImport = async () => {
+     try {
+       await library.updateLibrary({
+@@ -224,15 +165,6 @@ export const LibraryDropdownMenuButton: React.FC<{
+               {resetLabel}
+             </DropdownMenu.Item>
+           )}
+-          {itemsSelected && (
+-            <DropdownMenu.Item
+-              icon={publishIcon}
+-              onSelect={() => setShowPublishLibraryDialog(true)}
+-              data-testid="lib-dropdown--remove"
+-            >
+-              {t("buttons.publishLibrary")}
+-            </DropdownMenu.Item>
+-          )}
+         </DropdownMenu.Content>
+       </DropdownMenu>
+     );
+@@ -245,27 +177,6 @@ export const LibraryDropdownMenuButton: React.FC<{
+         <div className="library-actions-counter">{selectedItems.length}</div>
+       )}
+       {showRemoveLibAlert && renderRemoveLibAlert()}
+-      {showPublishLibraryDialog && (
+-        <PublishLibrary
+-          onClose={() => setShowPublishLibraryDialog(false)}
+-          libraryItems={getSelectedItems(
+-            libraryItemsData.libraryItems,
+-            selectedItems,
+-          )}
+-          appState={appState}
+-          onSuccess={(data) =>
+-            onPublishLibSuccess(data, libraryItemsData.libraryItems)
+-          }
+-          onError={(error) => window.alert(error)}
+-          updateItemsInStorage={() =>
+-            library.setLibrary(libraryItemsData.libraryItems)
+-          }
+-          onRemove={(id: string) =>
+-            onSelectItems(selectedItems.filter((_id) => _id !== id))
+-          }
+-        />
+-      )}
+-      {publishLibSuccess && renderPublishSuccess()}
+     </div>
+   );
+ };
+diff --git a/kladodraw/components/main-menu/DefaultItems.tsx b/kladodraw/components/main-menu/DefaultItems.tsx
+--- a/kladodraw/components/main-menu/DefaultItems.tsx
++++ b/kladodraw/components/main-menu/DefaultItems.tsx
+@@ -20,9 +20,8 @@ import {
+   TrashIcon,
+   usersIcon,
+ } from "../icons";
+-import { GithubIcon, DiscordIcon, XBrandIcon } from "../icons";
++
+ import DropdownMenuItem from "../dropdownMenu/DropdownMenuItem";
+-import DropdownMenuItemLink from "../dropdownMenu/DropdownMenuItemLink";
+ import {
+   actionClearCanvas,
+   actionLoadScene,
+@@ -335,37 +334,6 @@ export const Export = () => {
+ };
+ Export.displayName = "Export";
+ 
+-export const Socials = () => {
+-  const { t } = useI18n();
+-
+-  return (
+-    <>
+-      <DropdownMenuItemLink
+-        icon={GithubIcon}
+-        href="https://github.com/kladodraw/kladodraw"
+-        aria-label="GitHub"
+-      >
+-        GitHub
+-      </DropdownMenuItemLink>
+-      <DropdownMenuItemLink
+-        icon={XBrandIcon}
+-        href="https://x.com/kladodraw"
+-        aria-label="X"
+-      >
+-        {t("labels.followUs")}
+-      </DropdownMenuItemLink>
+-      <DropdownMenuItemLink
+-        icon={DiscordIcon}
+-        href="https://discord.gg/UexuTaE"
+-        aria-label="Discord"
+-      >
+-        {t("labels.discordChat")}
+-      </DropdownMenuItemLink>
+-    </>
+-  );
+-};
+-Socials.displayName = "Socials";
+-
+ export const LiveCollaborationTrigger = ({
+   onSelect,
+   isCollaborating,
+diff --git a/kladodraw/data/library.ts b/kladodraw/data/library.ts
+--- a/kladodraw/data/library.ts
++++ b/kladodraw/data/library.ts
+@@ -43,11 +43,7 @@ import { toValidURL } from "./url";
+  * hostname from the end, pathname from the start, with subdomain/path
+  * boundaries
+  **/
+-const ALLOWED_LIBRARY_URLS = [
+-  "kladodraw.example",
+-  // when installing from github PRs
+-  "raw.githubusercontent.com/kladodraw/kladodraw-libraries",
+-];
++const ALLOWED_LIBRARY_URLS: string[] = [];
+ 
+ type LibraryUpdate = {
+   /** deleted library items since last onLibraryChange event */
+diff --git a/kladodraw/index.tsx b/kladodraw/index.tsx
+--- a/kladodraw/index.tsx
++++ b/kladodraw/index.tsx
+@@ -279,8 +279,6 @@ export { LiveCollaborationTrigger };
+ export { Stats } from "./components/Stats";
+ 
+ export { DefaultSidebar } from "./components/DefaultSidebar";
+-export { TTDDialog } from "./components/TTDDialog/TTDDialog";
+-export { TTDDialogTrigger } from "./components/TTDDialog/TTDDialogTrigger";
+ 
+ export { normalizeLink } from "./data/url";
+ export { zoomToFitBounds } from "./actions/actionCanvas";
+@@ -293,7 +291,6 @@ export {
+   elementPartiallyOverlapsWithOrContainsBBox,
+ } from "@kladodraw/utils/withinBounds";
+ 
+-export { DiagramToCodePlugin } from "./components/DiagramToCodePlugin/DiagramToCodePlugin";
+ export { getDataURL } from "./data/blob";
+ export { isElementLink } from "./element/elementLink";
+ 
+diff --git a/kladodraw/vite-env.d.ts b/kladodraw/vite-env.d.ts
+--- a/kladodraw/vite-env.d.ts
++++ b/kladodraw/vite-env.d.ts
+@@ -1,7 +1,4 @@
+ /// <reference types="vite/client" />
+-/// <reference types="vite-plugin-pwa/vanillajs" />
+-/// <reference types="vite-plugin-pwa/info" />
+-/// <reference types="vite-plugin-svgr/client" />
+ interface ImportMetaEnv {
+   // The port to run the dev server
+   VITE_APP_PORT: string;

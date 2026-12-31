@@ -1,0 +1,18 @@
+diff --git a/kladodraw/components/KladodrawLogo.tsx b/kladodraw/components/KladodrawLogo.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/components/KladodrawLogo.tsx
+@@ -0,0 +1,13 @@
++export const KladodrawLogo = ({ withText }: { withText?: boolean }) => (
++  <div
++    style={{
++      display: "flex",
++      alignItems: "center",
++      gap: "0.75rem",
++      fontSize: "2.25rem",
++    }}
++  >
++    <img src="/logo.svg" alt="" width={48} height={48} />
++    {withText && "Kladodraw"}
++  </div>
++);

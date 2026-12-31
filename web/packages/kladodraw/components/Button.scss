@@ -1,0 +1,7 @@
+@import "../css/theme";
+
+.kladodraw {
+  .kladodraw-button {
+    @include outlineButtonStyles;
+  }
+}

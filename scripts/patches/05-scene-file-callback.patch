@@ -1,0 +1,59 @@
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -10228,6 +10228,10 @@ class App extends React.Component<AppProps, AppState> {
+               this.scene.getElementsIncludingDeleted(),
+               fileHandle,
+             );
++            if (this.props.onSceneFile) {
++              this.props.onSceneFile(file);
++              return;
++            }
+             this.syncActionResult({
+               ...scene,
+               appState: {
+@@ -10350,6 +10354,10 @@ class App extends React.Component<AppProps, AppState> {
+       }
+ 
+       if (ret.type === MIME_TYPES.kladodraw) {
++        if (this.props.onSceneFile) {
++          this.props.onSceneFile(file);
++          return;
++        }
+         // restore the fractional indices by mutating elements
+         syncInvalidIndices(elements.concat(ret.data.elements));
+ 
+diff --git a/kladodraw/index.tsx b/kladodraw/index.tsx
+--- a/kladodraw/index.tsx
++++ b/kladodraw/index.tsx
+@@ -52,6 +52,7 @@ const KladodrawBase = (props: KladodrawProps) => {
+     renderEmbeddable,
+     aiEnabled,
+     showDeprecatedFonts,
++    onSceneFile,
+   } = props;
+ 
+   const canvasActions = props.UIOptions?.canvasActions;
+@@ -142,6 +143,7 @@ const KladodrawBase = (props: KladodrawProps) => {
+           renderEmbeddable={renderEmbeddable}
+           aiEnabled={aiEnabled !== false}
+           showDeprecatedFonts={showDeprecatedFonts}
++          onSceneFile={onSceneFile}
+         >
+           {children}
+         </App>
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -583,6 +583,11 @@ export interface KladodrawProps {
+   ) => JSX.Element | null;
+   aiEnabled?: boolean;
+   showDeprecatedFonts?: boolean;
++  /**
++   * Called when a file with a drawing is dropped on the canvas. The host opens
++   * it, so that it never replaces the drawing which is open now.
++   */
++  onSceneFile?: (file: File) => void;
+ }
+ 
+ export type SceneData = {

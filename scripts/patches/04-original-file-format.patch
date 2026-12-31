@@ -1,0 +1,136 @@
+diff --git a/kladodraw/clipboard.ts b/kladodraw/clipboard.ts
+--- a/kladodraw/clipboard.ts
++++ b/kladodraw/clipboard.ts
+@@ -1,3 +1,4 @@
++import { toCurrentName } from "@kladodraw/compat";
+ import type {
+   KladodrawElement,
+   NonDeletedKladodrawElement,
+@@ -65,7 +66,7 @@ const clipboardContainsElements = (
+       EXPORT_DATA_TYPES.kladodraw,
+       EXPORT_DATA_TYPES.kladodrawClipboard,
+       EXPORT_DATA_TYPES.kladodrawClipboardWithAPI,
+-    ].includes(contents?.type) &&
++    ].includes(toCurrentName(contents?.type)) &&
+     Array.isArray(contents.elements)
+   ) {
+     return true;
+@@ -388,7 +389,8 @@ export const parseClipboard = async (
+   try {
+     const systemClipboardData = JSON.parse(parsedEventData.value);
+     const programmaticAPI =
+-      systemClipboardData.type === EXPORT_DATA_TYPES.kladodrawClipboardWithAPI;
++      toCurrentName(systemClipboardData.type) ===
++      EXPORT_DATA_TYPES.kladodrawClipboardWithAPI;
+     if (clipboardContainsElements(systemClipboardData)) {
+       return {
+         elements: systemClipboardData.elements,
+diff --git a/kladodraw/data/blob.ts b/kladodraw/data/blob.ts
+--- a/kladodraw/data/blob.ts
++++ b/kladodraw/data/blob.ts
+@@ -1,3 +1,4 @@
++import { toCurrentFileName } from "@kladodraw/compat";
+ import { nanoid } from "nanoid";
+ import { cleanAppStateForExport } from "../appState";
+ import { IMAGE_MIME_TYPES, MIME_TYPES } from "../constants";
+@@ -76,7 +77,7 @@ export const getMimeType = (blob: Blob | string): string => {
+     }
+     name = blob.name || "";
+   }
+-  if (/\.(kladodraw|json)$/.test(name)) {
++  if (/\.(kladodraw|json)$/.test(toCurrentFileName(name))) {
+     return MIME_TYPES.json;
+   } else if (/\.png$/.test(name)) {
+     return MIME_TYPES.png;
+@@ -446,13 +447,13 @@ export const createFile = (
+  * Note: doesn't handle missing .kladodraw/.kladodrawlib extension  */
+ export const normalizeFile = async (file: File) => {
+   if (!file.type) {
+-    if (file?.name?.endsWith(".kladodrawlib")) {
++    if (toCurrentFileName(file.name).endsWith(".kladodrawlib")) {
+       file = createFile(
+         await blobToArrayBuffer(file),
+         MIME_TYPES.kladodrawlib,
+         file.name,
+       );
+-    } else if (file?.name?.endsWith(".kladodraw")) {
++    } else if (toCurrentFileName(file.name).endsWith(".kladodraw")) {
+       file = createFile(
+         await blobToArrayBuffer(file),
+         MIME_TYPES.kladodraw,
+diff --git a/kladodraw/data/image.ts b/kladodraw/data/image.ts
+--- a/kladodraw/data/image.ts
++++ b/kladodraw/data/image.ts
+@@ -1,3 +1,4 @@
++import { toCurrentName } from "@kladodraw/compat";
+ import decodePng from "png-chunks-extract";
+ import tEXt from "png-chunk-text";
+ import encodePng from "png-chunks-encode";
+@@ -46,14 +47,14 @@ export const encodePngMetadata = async ({
+ 
+ export const decodePngMetadata = async (blob: Blob) => {
+   const metadata = await getTEXtChunk(blob);
+-  if (metadata?.keyword === MIME_TYPES.kladodraw) {
++  if (metadata && toCurrentName(metadata.keyword) === MIME_TYPES.kladodraw) {
+     try {
+       const encodedData = JSON.parse(metadata.text);
+       if (!("encoded" in encodedData)) {
+         // legacy, un-encoded scene JSON
+         if (
+           "type" in encodedData &&
+-          encodedData.type === EXPORT_DATA_TYPES.kladodraw
++          toCurrentName(encodedData.type) === EXPORT_DATA_TYPES.kladodraw
+         ) {
+           return metadata.text;
+         }
+diff --git a/kladodraw/data/json.ts b/kladodraw/data/json.ts
+--- a/kladodraw/data/json.ts
++++ b/kladodraw/data/json.ts
+@@ -1,3 +1,4 @@
++import { toCurrentName } from "@kladodraw/compat";
+ import { fileOpen, fileSave } from "./filesystem";
+ import { cleanAppStateForExport, clearAppStateForDatabase } from "../appState";
+ import {
+@@ -115,7 +116,7 @@ export const isValidKladodrawData = (data?: {
+   appState?: any;
+ }): data is ImportedDataState => {
+   return (
+-    data?.type === EXPORT_DATA_TYPES.kladodraw &&
++    toCurrentName(data?.type) === EXPORT_DATA_TYPES.kladodraw &&
+     (!data.elements ||
+       (Array.isArray(data.elements) &&
+         (!data.appState || typeof data.appState === "object")))
+@@ -126,7 +127,7 @@ export const isValidLibrary = (json: any): json is ImportedLibraryData => {
+   return (
+     typeof json === "object" &&
+     json &&
+-    json.type === EXPORT_DATA_TYPES.kladodrawLibrary &&
++    toCurrentName(json.type) === EXPORT_DATA_TYPES.kladodrawLibrary &&
+     (json.version === 1 || json.version === 2)
+   );
+ };
+diff --git a/kladodraw/scene/export.ts b/kladodraw/scene/export.ts
+--- a/kladodraw/scene/export.ts
++++ b/kladodraw/scene/export.ts
+@@ -1,3 +1,4 @@
++import { toCurrentName, toCurrentSvgPayload } from "@kladodraw/compat";
+ import rough from "roughjs/bin/rough";
+ import type {
+   KladodrawElement,
+@@ -500,6 +501,7 @@ export const encodeSvgBase64Payload = ({
+ };
+ 
+ export const decodeSvgBase64Payload = ({ svg }: { svg: string }) => {
++  svg = toCurrentSvgPayload(svg);
+   if (svg.includes(`payload-type:${MIME_TYPES.kladodraw}`)) {
+     const match = svg.match(
+       /<!-- payload-start -->\s*(.+?)\s*<!-- payload-end -->/,
+@@ -518,7 +520,7 @@ export const decodeSvgBase64Payload = ({ svg }: { svg: string }) => {
+         // legacy, un-encoded scene JSON
+         if (
+           "type" in encodedData &&
+-          encodedData.type === EXPORT_DATA_TYPES.kladodraw
++          toCurrentName(encodedData.type) === EXPORT_DATA_TYPES.kladodraw
+         ) {
+           return json;
+         }

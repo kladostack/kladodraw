@@ -13,7 +13,9 @@ client_secret*.json
 /bin/
 /dist/
 node_modules/
-web/dist/
+web/dist/*
+# Lets the Go code compile before the page is built
+!web/dist/.gitkeep
 coverage/
 test-results/
 playwright-report/
