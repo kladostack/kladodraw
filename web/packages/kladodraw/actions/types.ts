@@ -67,6 +67,8 @@ export type ActionName =
   | "changeStrokeStyle"
   | "changeArrowhead"
   | "changeArrowType"
+  | "changeAttachToShapes"
+  | "changeKeepColors"
   | "changeOpacity"
   | "changeFontSize"
   | "toggleCanvasMenu"

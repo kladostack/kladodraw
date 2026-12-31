@@ -1,0 +1,764 @@
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -47,7 +47,8 @@ import {
+   laserPointerToolIcon,
+ } from "./icons";
+ import { KEYS } from "../keys";
+-import { CLASSES } from "../constants";
++import { CLASSES, MIME_TYPES } from "../constants";
++import { isDraggableTool } from "../scene/comparisons";
+ import { alignActionsPredicate } from "../actions/actionAlign";
+ 
+ export const canChangeStrokeColor = (
+@@ -314,6 +315,14 @@ export const ShapesSwitcher = ({
+             aria-label={capitalizeString(label)}
+             aria-keyshortcuts={shortcut}
+             data-testid={`toolbar-${value}`}
++            onDragStart={
++              app.props.addByDragOnly && isDraggableTool(value)
++                ? (event) => {
++                    event.dataTransfer.setData(MIME_TYPES.kladodrawTool, value);
++                    event.dataTransfer.effectAllowed = "copy";
++                  }
++                : undefined
++            }
+             onPointerDown={({ pointerType }) => {
+               if (!appState.penDetected && pointerType === "pen") {
+                 app.togglePenMode(true);
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -1,6 +1,8 @@
+ import React, { useContext } from "react";
+ import { flushSync } from "react-dom";
+ 
++import { isDraggableTool } from "../scene/comparisons";
++import type { DraggableTool } from "../scene/comparisons";
+ import type { RoughCanvas } from "roughjs/bin/canvas";
+ import rough from "roughjs/bin/rough";
+ import clsx from "clsx";
+@@ -123,6 +125,7 @@ import {
+ } from "../element";
+ import {
+   bindOrUnbindLinearElement,
++  attachEndsInPlace,
+   bindOrUnbindLinearElements,
+   fixBindingsAfterDeletion,
+   fixBindingsAfterDuplication,
+@@ -559,6 +562,15 @@ const gesture: Gesture = {
+   initialScale: null,
+ };
+ 
++/** The size of an element that is dragged from the toolbar. */
++const DROPPED_SIZE = {
++  rectangle: { width: 140, height: 80 },
++  diamond: { width: 140, height: 100 },
++  ellipse: { width: 140, height: 80 },
++  line: { width: 140, height: 0 },
++  arrow: { width: 140, height: 0 },
++} as const;
++
+ class App extends React.Component<AppProps, AppState> {
+   canvas: AppClassProperties["canvas"];
+   interactiveCanvas: AppClassProperties["interactiveCanvas"] = null;
+@@ -4681,7 +4693,7 @@ class App extends React.Component<AppProps, AppState> {
+     if (!isLinearElementType(nextActiveTool.type)) {
+       this.setState({ suggestedBindings: [] });
+     }
+-    if (nextActiveTool.type === "image") {
++    if (nextActiveTool.type === "image" && !this.props.addByDragOnly) {
+       this.onImageAction({
+         insertOnCanvasDirectly:
+           (tool.type === "image" && tool.insertOnCanvasDirectly) ?? false,
+@@ -6541,6 +6553,10 @@ class App extends React.Component<AppProps, AppState> {
+         this.scene.getElement(this.state.pendingImageElementId);
+ 
+       if (!pendingImageElement) {
++        if (this.props.addByDragOnly) {
++          const { x, y } = pointerDownState.origin;
++          this.selectElementAt(x, y);
++        }
+         return;
+       }
+ 
+@@ -6566,6 +6582,12 @@ class App extends React.Component<AppProps, AppState> {
+         pointerDownState,
+       );
+     } else if (this.state.activeTool.type === "custom") {
++      if (this.props.addByDragOnly) {
++        const { x, y } = pointerDownState.origin;
++        if (this.selectElementAt(x, y)) {
++          return;
++        }
++      }
+       setCursorForShape(this.interactiveCanvas, this.state);
+     } else if (
+       this.state.activeTool.type === TOOL_TYPE.frame ||
+@@ -7346,6 +7368,148 @@ class App extends React.Component<AppProps, AppState> {
+     );
+   }
+ 
++  private isClick = (
++    event: PointerEvent,
++    { origin }: PointerDownState,
++  ): boolean => {
++    const { x, y } = viewportCoordsToSceneCoords(event, this.state);
++    return (
++      pointDistance(pointFrom(x, y), pointFrom(origin.x, origin.y)) *
++        this.state.zoom.value <
++      DRAGGING_THRESHOLD
++    );
++  };
++
++  /** Selects what is at this place, to show its properties. */
++  private selectElementAt = (x: number, y: number): boolean => {
++    const element = this.getElementAtPosition(x, y);
++    if (!element) {
++      return false;
++    }
++    resetCursor(this.interactiveCanvas);
++    this.setState((prevState) => ({
++      activeTool: updateActiveTool(prevState, { type: "selection" }),
++      ...selectGroupsForSelectedElements(
++        {
++          editingGroupId: null,
++          selectedElementIds: { [element.id]: true },
++        },
++        this.scene.getNonDeletedElements(),
++        prevState,
++        this,
++      ),
++      selectedLinearElement: isLinearElement(element)
++        ? new LinearElementEditor(element)
++        : null,
++    }));
++    return true;
++  };
++
++  /** Drops the element that a click with a tool would have added. */
++  private replaceClickWithSelection = (
++    newElement: KladodrawNonSelectionElement,
++    { x, y }: { x: number; y: number },
++  ) => {
++    this.updateScene({
++      elements: this.scene
++        .getElementsIncludingDeleted()
++        .filter((element) => element.id !== newElement.id),
++      appState: {
++        newElement: null,
++        startBoundElement: null,
++        suggestedBindings: [],
++        activeTool: updateActiveTool(this.state, {
++          type: newElement.type as ToolType,
++        }),
++      },
++      captureUpdate: CaptureUpdateAction.NEVER,
++    });
++    this.selectElementAt(x, y);
++  };
++
++  /** Adds an element of this type with a default size, centered at a place. */
++  private addDroppedTool = async (
++    tool: DraggableTool,
++    sceneX: number,
++    sceneY: number,
++  ) => {
++    if (tool === "image") {
++      const file = await fileOpen({
++        description: "Image",
++        extensions: Object.keys(
++          IMAGE_MIME_TYPES,
++        ) as (keyof typeof IMAGE_MIME_TYPES)[],
++      });
++      const image = this.createImageElement({ sceneX, sceneY });
++      this.insertImageElement(image, file);
++      this.initializeImageDimensions(image);
++      this.finishDroppedTool(image);
++      return;
++    }
++
++    const { width, height } = DROPPED_SIZE[tool];
++    const [x, y] = getGridPoint(
++      sceneX - width / 2,
++      sceneY - height / 2,
++      this.getEffectiveGridSize(),
++    );
++    const frame = this.getTopLayerFrameAtSceneCoords({ x: sceneX, y: sceneY });
++    const place = { x, y, frameId: frame ? frame.id : null };
++    if (tool === "line" || tool === "arrow") {
++      const element = this.newLinearElementFromState(tool, place);
++      this.scene.insertElement(element);
++      mutateElement(element, {
++        points: [
++          pointFrom<LocalPoint>(0, 0),
++          pointFrom<LocalPoint>(width, height),
++        ],
++      });
++      attachEndsInPlace(element, this.scene, this.state.zoom);
++      this.finishDroppedTool(element);
++      return;
++    }
++    const element = newElement({
++      type: tool,
++      ...this.getCurrentItemStyle(),
++      ...place,
++      width,
++      height,
++      roundness: this.getCurrentItemRoundness(tool),
++      locked: false,
++    });
++    this.scene.insertElement(element);
++    this.finishDroppedTool(element);
++  };
++
++  private finishDroppedTool = (element: KladodrawElement) => {
++    this.store.shouldCaptureIncrement();
++    resetCursor(this.interactiveCanvas);
++    this.setState((prevState) => ({
++      activeTool: updateActiveTool(prevState, { type: "selection" }),
++      selectedElementIds: makeNextSelectedElementIds(
++        { [element.id]: true },
++        prevState,
++      ),
++      selectedGroupIds: {},
++      editingGroupId: null,
++      selectedLinearElement: isLinearElement(element)
++        ? new LinearElementEditor(element)
++        : null,
++    }));
++    this.scene.triggerUpdate();
++    this.focusContainer();
++  };
++
++  private getCurrentItemStyle = () => ({
++    strokeColor: this.state.currentItemStrokeColor,
++    backgroundColor: this.state.currentItemBackgroundColor,
++    fillStyle: this.state.currentItemFillStyle,
++    strokeWidth: this.state.currentItemStrokeWidth,
++    strokeStyle: this.state.currentItemStrokeStyle,
++    roughness: this.state.currentItemRoughness,
++    opacity: this.state.currentItemOpacity,
++  });
++
+   private handleTextOnPointerDown = (
+     event: React.PointerEvent<HTMLElement>,
+     pointerDownState: PointerDownState,
+@@ -7592,6 +7756,59 @@ class App extends React.Component<AppProps, AppState> {
+     return element;
+   };
+ 
++  private newLinearElementFromState = (
++    elementType: KladodrawLinearElement["type"],
++    place: { x: number; y: number; frameId: string | null },
++  ): NonDeleted<KladodrawLinearElement> => {
++    /* If arrow is pre-arrowheads, it will have undefined for both start and end arrowheads.
++    If so, we want it to be null for start and "arrow" for end. If the linear item is not
++    an arrow, we want it to be null for both. Otherwise, we want it to use the
++    values from appState. */
++
++    const { currentItemStartArrowhead, currentItemEndArrowhead } = this.state;
++    const [startArrowhead, endArrowhead] =
++      elementType === "arrow"
++        ? [currentItemStartArrowhead, currentItemEndArrowhead]
++        : [null, null];
++
++    const element =
++      elementType === "arrow"
++        ? newArrowElement({
++            type: elementType,
++            ...place,
++            ...this.getCurrentItemStyle(),
++            roundness:
++              this.state.currentItemArrowType === ARROW_TYPE.round
++                ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
++                : // note, roundness doesn't have any effect for elbow arrows,
++                  // but it's best to set it to null as well
++                  null,
++            startArrowhead,
++            endArrowhead,
++            locked: false,
++            elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
++            fixedSegments:
++              this.state.currentItemArrowType === ARROW_TYPE.elbow
++                ? []
++                : null,
++          })
++        : newLinearElement({
++            type: elementType,
++            ...place,
++            ...this.getCurrentItemStyle(),
++            roundness:
++              this.state.currentItemRoundness === "round"
++                ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
++                : null,
++            locked: false,
++          });
++    const attach = this.state.currentItemAttach?.[elementType];
++    if (attach !== undefined) {
++      mutateElement(element, { attachToShapes: attach }, false);
++    }
++    return element;
++  };
++
+   private handleLinearElementOnPointerDown = (
+     event: React.PointerEvent<HTMLElement>,
+     elementType: KladodrawLinearElement["type"],
+@@ -7669,64 +7886,11 @@ class App extends React.Component<AppProps, AppState> {
+         y: gridY,
+       });
+ 
+-      /* If arrow is pre-arrowheads, it will have undefined for both start and end arrowheads.
+-      If so, we want it to be null for start and "arrow" for end. If the linear item is not
+-      an arrow, we want it to be null for both. Otherwise, we want it to use the
+-      values from appState. */
+-
+-      const { currentItemStartArrowhead, currentItemEndArrowhead } = this.state;
+-      const [startArrowhead, endArrowhead] =
+-        elementType === "arrow"
+-          ? [currentItemStartArrowhead, currentItemEndArrowhead]
+-          : [null, null];
+-
+-      const element =
+-        elementType === "arrow"
+-          ? newArrowElement({
+-              type: elementType,
+-              x: gridX,
+-              y: gridY,
+-              strokeColor: this.state.currentItemStrokeColor,
+-              backgroundColor: this.state.currentItemBackgroundColor,
+-              fillStyle: this.state.currentItemFillStyle,
+-              strokeWidth: this.state.currentItemStrokeWidth,
+-              strokeStyle: this.state.currentItemStrokeStyle,
+-              roughness: this.state.currentItemRoughness,
+-              opacity: this.state.currentItemOpacity,
+-              roundness:
+-                this.state.currentItemArrowType === ARROW_TYPE.round
+-                  ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+-                  : // note, roundness doesn't have any effect for elbow arrows,
+-                    // but it's best to set it to null as well
+-                    null,
+-              startArrowhead,
+-              endArrowhead,
+-              locked: false,
+-              frameId: topLayerFrame ? topLayerFrame.id : null,
+-              elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
+-              fixedSegments:
+-                this.state.currentItemArrowType === ARROW_TYPE.elbow
+-                  ? []
+-                  : null,
+-            })
+-          : newLinearElement({
+-              type: elementType,
+-              x: gridX,
+-              y: gridY,
+-              strokeColor: this.state.currentItemStrokeColor,
+-              backgroundColor: this.state.currentItemBackgroundColor,
+-              fillStyle: this.state.currentItemFillStyle,
+-              strokeWidth: this.state.currentItemStrokeWidth,
+-              strokeStyle: this.state.currentItemStrokeStyle,
+-              roughness: this.state.currentItemRoughness,
+-              opacity: this.state.currentItemOpacity,
+-              roundness:
+-                this.state.currentItemRoundness === "round"
+-                  ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+-                  : null,
+-              locked: false,
+-              frameId: topLayerFrame ? topLayerFrame.id : null,
+-            });
++      const element = this.newLinearElementFromState(elementType, {
++        x: gridX,
++        y: gridY,
++        frameId: topLayerFrame ? topLayerFrame.id : null,
++      });
+       this.setState((prevState) => {
+         const nextSelectedElementIds = {
+           ...prevState.selectedElementIds,
+@@ -7739,10 +7903,8 @@ class App extends React.Component<AppProps, AppState> {
+           ),
+         };
+       });
+-      const attach = this.state.currentItemAttach?.[elementType];
+       mutateElement(element, {
+         points: [...element.points, pointFrom<LocalPoint>(0, 0)],
+-        ...(attach === undefined ? {} : { attachToShapes: attach }),
+       });
+       const boundElement = getHoveredElementForBinding(
+         pointerDownState.origin,
+@@ -8941,6 +9103,18 @@ class App extends React.Component<AppProps, AppState> {
+         childEvent,
+       );
+ 
++      if (
++        this.props.addByDragOnly &&
++        newElement &&
++        newElement.type !== "freedraw" &&
++        newElement.type !== "text" &&
++        !multiElement &&
++        this.isClick(childEvent, pointerDownState)
++      ) {
++        this.replaceClickWithSelection(newElement, pointerDownState.origin);
++        return;
++      }
++
+       if (newElement?.type === "freedraw") {
+         const pointerCoords = viewportCoordsToSceneCoords(
+           childEvent,
+@@ -10209,6 +10383,27 @@ class App extends React.Component<AppProps, AppState> {
+   };
+ 
+   private handleAppOnDrop = async (event: React.DragEvent<HTMLDivElement>) => {
++    const tool = event.dataTransfer.getData(MIME_TYPES.kladodrawTool);
++    if (tool) {
++      const { x, y } = viewportCoordsToSceneCoords(event, this.state);
++      // not when it is dropped back on the toolbar or on a panel
++      if (
++        this.props.addByDragOnly &&
++        !this.state.viewModeEnabled &&
++        event.target instanceof HTMLCanvasElement &&
++        isDraggableTool(tool)
++      ) {
++        try {
++          await this.addDroppedTool(tool, x, y);
++        } catch (error: any) {
++          if (error.name !== "AbortError") {
++            this.setState({ errorMessage: error.message });
++          }
++        }
++      }
++      return;
++    }
++
+     // must be retrieved first, in the same frame
+     const { file, fileHandle } = await getFileFromEvent(event);
+     const { x: sceneX, y: sceneY } = viewportCoordsToSceneCoords(
+diff --git a/kladodraw/components/HintViewer.tsx b/kladodraw/components/HintViewer.tsx
+--- a/kladodraw/components/HintViewer.tsx
++++ b/kladodraw/components/HintViewer.tsx
+@@ -10,6 +10,7 @@ import {
+ import { getShortcutKey } from "../utils";
+ import { isEraserActive } from "../appState";
+ 
++import { isDraggableTool } from "../scene/comparisons";
+ import "./HintViewer.scss";
+ import { isNodeInFlowchart } from "../element/flowchart";
+ import { isGridModeEnabled } from "../snapping";
+@@ -46,6 +47,17 @@ const getHints = ({
+   if (isEraserActive(appState)) {
+     return t("hints.eraserRevert");
+   }
++  if (app.props.addByDragOnly && !multiMode && !appState.editingTextElement) {
++    if (activeTool.type === "image") {
++      return t("hints.dragImage");
++    }
++    if (activeTool.type === "custom" && activeTool.customType === "icon") {
++      return t("hints.dragIcon");
++    }
++    if (isDraggableTool(activeTool.type)) {
++      return t("hints.addByDrag");
++    }
++  }
+   if (activeTool.type === "arrow" || activeTool.type === "line") {
+     if (multiMode) {
+       return t("hints.linearElementMulti");
+diff --git a/kladodraw/components/LibraryMenuItems.tsx b/kladodraw/components/LibraryMenuItems.tsx
+--- a/kladodraw/components/LibraryMenuItems.tsx
++++ b/kladodraw/components/LibraryMenuItems.tsx
+@@ -1,3 +1,4 @@
++import { useAppProps } from "./App";
+ import React, {
+   useCallback,
+   useEffect,
+@@ -59,6 +60,7 @@ export default function LibraryMenuItems({
+   selectedItems: LibraryItem["id"][];
+   onSelectItems: (id: LibraryItem["id"][]) => void;
+ }) {
++  const { addByDragOnly } = useAppProps();
+   const libraryContainerRef = useRef<HTMLDivElement>(null);
+   const scrollPosition = useScrollPosition<HTMLDivElement>(libraryContainerRef);
+ 
+@@ -191,11 +193,11 @@ export default function LibraryMenuItems({
+ 
+   const onItemClick = useCallback(
+     (id: LibraryItem["id"] | null) => {
+-      if (id) {
++      if (id && !addByDragOnly) {
+         onInsertLibraryItems(getInsertedElements(id));
+       }
+     },
+-    [getInsertedElements, onInsertLibraryItems],
++    [addByDragOnly, getInsertedElements, onInsertLibraryItems],
+   );
+ 
+   const itemsRenderedPerBatch =
+diff --git a/kladodraw/components/ToolButton.tsx b/kladodraw/components/ToolButton.tsx
+--- a/kladodraw/components/ToolButton.tsx
++++ b/kladodraw/components/ToolButton.tsx
+@@ -53,6 +53,8 @@ type ToolButtonProps =
+       checked: boolean;
+       onChange?(data: { pointerType: PointerType | null }): void;
+       onPointerDown?(data: { pointerType: PointerType }): void;
++      /** Makes the button draggable. */
++      onDragStart?(event: React.DragEvent): void;
+     });
+ 
+ export const ToolButton = React.forwardRef(
+@@ -166,6 +168,8 @@ export const ToolButton = React.forwardRef(
+       <label
+         className={clsx("ToolIcon", className)}
+         title={props.title}
++        draggable={props.onDragStart ? true : undefined}
++        onDragStart={props.onDragStart}
+         onPointerDown={(event) => {
+           lastPointerTypeRef.current = event.pointerType || null;
+           props.onPointerDown?.({ pointerType: event.pointerType || null });
+diff --git a/kladodraw/constants.ts b/kladodraw/constants.ts
+--- a/kladodraw/constants.ts
++++ b/kladodraw/constants.ts
+@@ -220,6 +220,8 @@ export const MIME_TYPES = {
+   // kladodraw data
+   kladodraw: "application/vnd.kladodraw+json",
+   kladodrawlib: "application/vnd.kladodrawlib+json",
++  // a tool that is dragged from the toolbar
++  kladodrawTool: "application/vnd.kladodraw.tool",
+   // image-encoded kladodraw data
+   "kladodraw.svg": "image/svg+xml",
+   "kladodraw.png": "image/png",
+diff --git a/kladodraw/element/showSelectedShapeActions.ts b/kladodraw/element/showSelectedShapeActions.ts
+--- a/kladodraw/element/showSelectedShapeActions.ts
++++ b/kladodraw/element/showSelectedShapeActions.ts
+@@ -9,7 +9,9 @@ export const showSelectedShapeActions = (
+   Boolean(
+     !appState.viewModeEnabled &&
+       appState.openDialog?.name !== "elementLinkSelector" &&
+-      ((appState.activeTool.type !== "custom" &&
++      (((appState.activeTool.type !== "custom" ||
++        // an icon of the host app has properties like an image
++        appState.activeTool.customType === "icon") &&
+         (appState.editingTextElement ||
+           (appState.activeTool.type !== "selection" &&
+             appState.activeTool.type !== "eraser" &&
+diff --git a/kladodraw/index.tsx b/kladodraw/index.tsx
+--- a/kladodraw/index.tsx
++++ b/kladodraw/index.tsx
+@@ -26,6 +26,7 @@ const KladodrawBase = (props: KladodrawProps) => {
+     kladodrawAPI,
+     isCollaborating = false,
+     onPointerUpdate,
++    addByDragOnly,
+     renderTopRightUI,
+     langCode = defaultLang.code,
+     viewModeEnabled,
+@@ -117,6 +118,7 @@ const KladodrawBase = (props: KladodrawProps) => {
+           kladodrawAPI={kladodrawAPI}
+           isCollaborating={isCollaborating}
+           onPointerUpdate={onPointerUpdate}
++          addByDragOnly={addByDragOnly}
+           renderTopRightUI={renderTopRightUI}
+           langCode={langCode}
+           viewModeEnabled={viewModeEnabled}
+diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
+--- a/kladodraw/locales/en.json
++++ b/kladodraw/locales/en.json
+@@ -322,6 +322,9 @@
+   "hints": {
+     "dismissSearch": "Escape to dismiss search",
+     "canvasPanning": "To move canvas, hold mouse wheel or spacebar while dragging, or use the hand tool",
++    "addByDrag": "Drag on the canvas to draw, or drag the tool from the toolbar to the canvas",
++    "dragImage": "Drag the tool from the toolbar to where the image should be",
++    "dragIcon": "Drag the icon to the canvas to add it",
+     "linearElement": "Click to start multiple points, drag for single line",
+     "arrowTool": "Click to start multiple points, drag for single line. Press {{arrowShortcut}} again to change arrow type.",
+     "freeDraw": "Click and drag, release when you're finished",
+diff --git a/kladodraw/scene/comparisons.ts b/kladodraw/scene/comparisons.ts
+--- a/kladodraw/scene/comparisons.ts
++++ b/kladodraw/scene/comparisons.ts
+@@ -10,7 +10,10 @@ export const hasBackground = (type: ElementOrToolType) =>
+   type === "freedraw";
+ 
+ export const hasStrokeColor = (type: ElementOrToolType) =>
+-  type !== "image" && type !== "frame" && type !== "magicframe";
++  type !== "image" &&
++  type !== "frame" &&
++  type !== "magicframe" &&
++  type !== "custom";
+ 
+ export const hasStrokeWidth = (type: ElementOrToolType) =>
+   type === "rectangle" ||
+@@ -42,3 +45,18 @@ export const canChangeRoundness = (type: ElementOrToolType) =>
+ export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";
+ 
+ export const canHaveArrowheads = (type: ElementOrToolType) => type === "arrow";
++
++const DRAGGABLE_TOOLS = [
++  "rectangle",
++  "diamond",
++  "ellipse",
++  "arrow",
++  "line",
++  "image",
++] as const;
++
++export type DraggableTool = typeof DRAGGABLE_TOOLS[number];
++
++/** Whether the tool can be dragged from the toolbar to the canvas. */
++export const isDraggableTool = (tool: string): tool is DraggableTool =>
++  (DRAGGABLE_TOOLS as readonly string[]).includes(tool);
+diff --git a/kladodraw/tests/addByDrag.test.tsx b/kladodraw/tests/addByDrag.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/tests/addByDrag.test.tsx
+@@ -0,0 +1,138 @@
++import React from "react";
++import { vi } from "vitest";
++import { Kladodraw } from "../index";
++import { MIME_TYPES } from "../constants";
++import * as filesystem from "../data/filesystem";
++import type { KladodrawLinearElement } from "../element/types";
++import { API } from "./helpers/api";
++import { Keyboard, Pointer, UI } from "./helpers/ui";
++import { act, fireEvent, GlobalTestState, render, screen, waitFor } from "./test-utils";
++
++const { h } = window;
++const mouse = new Pointer("mouse");
++
++const box = () => API.createElement({ type: "rectangle", x: 0, y: 0, width: 100, height: 100, backgroundColor: "red" });
++const alive = () => h.elements.filter(({ isDeleted }) => !isDeleted);
++
++const drop = async (tool: string, clientX: number, clientY: number, target: Element = GlobalTestState.interactiveCanvas) => {
++  const event = new MouseEvent("drop", { bubbles: true, cancelable: true, clientX, clientY });
++  Object.defineProperty(event, "dataTransfer", {
++    value: { types: [MIME_TYPES.kladodrawTool], getData: (type: string) => (type === MIME_TYPES.kladodrawTool ? tool : "") },
++  });
++  await act(async () => void fireEvent(target, event));
++};
++
++describe("adding by drag only", () => {
++  beforeEach(async () => {
++    localStorage.clear();
++    await render(<Kladodraw addByDragOnly handleKeyboardGlobally={true} />);
++    API.setAppState({ height: 1000, width: 1000 });
++    mouse.reset();
++  });
++
++  it.each(["rectangle", "diamond", "ellipse", "line", "arrow"] as const)(
++    "a click with the %s tool adds nothing and keeps the tool",
++    (tool) => {
++      UI.clickTool(tool);
++      mouse.clickAt(300, 300);
++      expect(alive()).toHaveLength(0);
++      expect(h.state.multiElement).toBeNull();
++      expect(h.state.newElement).toBeNull();
++      expect(h.state.editingTextElement).toBeNull();
++      expect(h.state.activeTool.type).toBe(tool);
++      Keyboard.undo();
++      expect(alive()).toHaveLength(0);
++    },
++  );
++
++  it.each(["rectangle", "line", "arrow", "image"] as const)(
++    "a click with the %s tool on a shape selects the shape",
++    (tool) => {
++      const shape = box();
++      API.setElements([shape]);
++      UI.clickTool(tool);
++      mouse.clickAt(50, 50);
++      expect(alive()).toHaveLength(1);
++      expect(h.state.selectedElementIds).toEqual({ [shape.id]: true });
++      expect(h.state.activeTool.type).toBe("selection");
++    },
++  );
++
++  it("still draws when dragging on the canvas", () => {
++    UI.clickTool("rectangle");
++    mouse.downAt(200, 200);
++    mouse.moveTo(300, 260);
++    mouse.upAt(300, 260);
++    expect(alive()).toMatchObject([{ type: "rectangle", width: 100, height: 60 }]);
++  });
++
++  it("does not ask for a file when the image tool is clicked", () => {
++    const open = vi.spyOn(filesystem, "fileOpen").mockResolvedValue(undefined as any);
++    UI.clickTool("image");
++    expect(open).not.toHaveBeenCalled();
++    expect(h.state.activeTool.type).toBe("image");
++    open.mockRestore();
++  });
++
++  it.each(["rectangle", "diamond", "ellipse", "line", "arrow"] as const)(
++    "adds a %s where it is dropped, as one step to undo",
++    async (tool) => {
++      API.setAppState({ currentItemStrokeColor: "#e03131" });
++      await drop(tool, 400, 300);
++      const [element] = alive();
++      expect(element).toMatchObject({ type: tool, strokeColor: "#e03131" });
++      expect(element.x + element.width / 2).toBe(400);
++      expect(element.y + element.height / 2).toBe(300);
++      expect(h.state.selectedElementIds).toEqual({ [element.id]: true });
++      Keyboard.undo();
++      expect(alive()).toHaveLength(0);
++      Keyboard.redo();
++      expect(alive()).toHaveLength(1);
++    },
++  );
++
++  it("attaches a dropped line to the shapes at its ends", async () => {
++    const [left, right] = [box(), { ...box(), x: 240 }];
++    API.setElements([left, right]);
++    await drop("line", 170, 50);
++    const line = alive()[2] as KladodrawLinearElement;
++    expect(line.startBinding?.elementId).toBe(left.id);
++    expect(line.endBinding?.elementId).toBe(right.id);
++  });
++
++  it("adds text with a click, not by dragging the tool", async () => {
++    await drop("text", 400, 300);
++    expect(alive()).toHaveLength(0);
++    UI.clickTool("text");
++    mouse.clickAt(400, 300);
++    expect(h.state.editingTextElement).toMatchObject({ type: "text" });
++  });
++
++  it("does not add a library item with a click", async () => {
++    await act(async () => {
++      await h.app.library.setLibrary([{ id: "item", status: "unpublished", created: 1, elements: [box()] }]);
++      h.app.toggleSidebar({ name: "default", tab: "library" });
++    });
++    const item = await waitFor(() => {
++      const found = document.querySelector(".library-unit__active .library-unit__dragger");
++      expect(found).not.toBeNull();
++      return found!;
++    });
++    fireEvent.click(item);
++    expect(alive()).toHaveLength(0);
++  });
++
++  it("adds nothing when dropped on the toolbar, in view mode, or for an unknown tool", async () => {
++    await drop("rectangle", 400, 20, screen.getByTestId("toolbar-rectangle"));
++    await drop("eraser", 400, 300);
++    API.setAppState({ viewModeEnabled: true });
++    await drop("rectangle", 400, 300);
++    expect(alive()).toHaveLength(0);
++  });
++
++  it("marks only the tools that add something as draggable", () => {
++    const draggable = (tool: string) => screen.getByTestId(`toolbar-${tool}`).closest("label")!.draggable;
++    expect(["rectangle", "arrow", "line", "image"].every(draggable)).toBe(true);
++    expect(["selection", "freedraw", "text", "eraser"].some(draggable)).toBe(false);
++  });
++});
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -532,6 +532,11 @@ export interface KladodrawProps {
+     /** excludes the duplicated elements */
+     prevElements: readonly KladodrawElement[],
+   ) => KladodrawElement[] | void;
++  /**
++   * A click on a tool or on the canvas shows the properties, and shapes, lines,
++   * and images are added by dragging. Text is still added with a click.
++   */
++  addByDragOnly?: boolean;
+   renderTopRightUI?: (
+     isMobile: boolean,
+     appState: UIAppState,

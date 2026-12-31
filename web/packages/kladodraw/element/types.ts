@@ -315,6 +315,8 @@ export type KladodrawLinearElement = _KladodrawElementBase &
     lastCommittedPoint: LocalPoint | null;
     startBinding: PointBinding | null;
     endBinding: PointBinding | null;
+    /** Missing means that it attaches. */
+    attachToShapes?: boolean;
     startArrowhead: Arrowhead | null;
     endArrowhead: Arrowhead | null;
   }>;

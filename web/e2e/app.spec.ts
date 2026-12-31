@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { canvas, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
+import { zip } from "./zip";
 
 test("choose a folder, draw, restart, and continue", async ({ app, page }) => {
   await page.goto(await app.start());
@@ -150,7 +151,7 @@ test("theme and shape library survive a restart", async ({ app, page }) => {
   await app.stop();
   await page.goto(await app.start());
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.locator(".sidebar-trigger").click();
+  await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: "Library" }).click();
   await expect(page.locator(".library-unit__active")).toHaveCount(1);
 });
 
@@ -194,7 +195,7 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   expect((await exported()).length).toBeLessThan(300_000);
   await page.locator(".Modal__background").click({ position: { x: 5, y: 5 } });
 
-  await page.locator(".sidebar-trigger").click();
+  await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: "Library" }).click();
   await page.keyboard.press("Shift+?");
   await expect(page.locator(".HelpDialog")).toBeVisible();
   await expect(page.locator(".HelpDialog a")).toHaveCount(0);
@@ -203,3 +204,195 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   await page.getByText("About", { exact: true }).click();
   await expect(page.locator(".notices")).toContainText("SIL OPEN FONT LICENSE");
 });
+
+test("load icons from a ZIP file, drag one to the drawing, and restart", async ({ app, page }) => {
+  const icon = (color: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="${color}"/></svg>`;
+  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: "Custom Icons" }).click();
+  const panel = page.getByRole("region", { name: "Custom Icons" });
+  await expect(panel).toContainText("Load your own icons");
+  await panel.getByTestId("icon-files").setInputFiles({
+    name: "Shapes.zip",
+    mimeType: "application/zip",
+    buffer: zip({ "Red/64/Box_64.svg": icon("red"), "Blue/64/Box_64.svg": icon("blue"), "Blue/64/Bar_64.svg": icon("navy") }),
+  });
+  await expect(panel.getByRole("heading", { name: "Shapes" })).toBeVisible();
+  await panel.getByText("Red").click();
+  await expect(panel.getByRole("button", { name: "Box" })).toHaveCount(1);
+  await panel.getByRole("searchbox").fill("blue bar");
+  const bar = panel.getByRole("button", { name: "Bar" });
+  await bar.click(); // shows the properties and adds nothing
+  await expect(page.locator(".App-menu__left")).toContainText("Opacity");
+  await expect(page.locator(".App-menu__left")).not.toContainText("Stroke");
+  await canvas(page).click({ position: { x: 500, y: 500 } });
+  await page.waitForTimeout(1500); // longer than the autosave delay
+  expect(app.shapes("Plan")).toHaveLength(0);
+  await bar.dragTo(canvas(page), { targetPosition: { x: 500, y: 400 } });
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
+  const pixel = () =>
+    page.evaluate(() => {
+      const picture = document.querySelector<HTMLCanvasElement>("canvas.static")!;
+      const scale = picture.width / picture.clientWidth;
+      return [...picture.getContext("2d")!.getImageData(500 * scale, 400 * scale, 1, 1).data];
+    });
+  await page.keyboard.press("Alt+Shift+d");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(pixel).toEqual([0, 0, 128, 255]); // the dark theme then changes it
+  await page.getByText("Keep colors in dark mode").click();
+  await expect.poll(pixel).not.toEqual([0, 0, 128, 255]);
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{ customData: { keepColors: true } }]);
+  await page.keyboard.press("Delete");
+  await expect.poll(() => app.shapes("Plan").length).toBe(0);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => app.shapes("Plan").length).toBe(1);
+  await saved(page);
+  await app.stop();
+
+  // The drawing holds its own copy, so it does not need the set.
+  await page.goto(await app.start());
+  await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: "Custom Icons" }).click();
+  page.once("dialog", (question) => void question.accept());
+  await panel.getByRole("button", { name: "Remove Shapes" }).click();
+  await expect(panel).toContainText("Load your own icons");
+  expect(Object.keys(JSON.parse(fs.readFileSync(app.file("Plan"), "utf8")).files)).toHaveLength(1);
+});
+
+test("an attached line follows a shape, also after a restart", async ({ app, page }) => {
+  const filled = { backgroundColor: "#ffc9c9" };
+  app.prepare({ Plan: drawing({ ...rectangle("a"), ...filled }, { ...rectangle("b", 400), ...filled }) }, "Plan.kladodraw");
+  const at = (x: number, y: number) => {
+    const { width, height } = page.viewportSize()!; // the drawing opens in the middle
+    return [width / 2 + x - 250, height / 2 + y - 40] as const;
+  };
+  const drag = async (from: readonly [number, number], to: readonly [number, number]) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 10 });
+    await page.mouse.up();
+  };
+  const line = () => app.shapes("Plan").find(({ type }) => type === "line") as any;
+
+  await page.goto(await app.start());
+  await expect(canvas(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.getByTestId("toolbar-line").locator("..").click();
+  await drag(at(106, 40), at(394, 40));
+  await expect.poll(() => line()).toMatchObject({ startBinding: { elementId: "a" }, endBinding: { elementId: "b" } });
+  await page.mouse.click(...at(250, 250));
+  await drag(at(450, 40), at(450, 190));
+  await expect.poll(() => line().points[1][1]).toBeGreaterThan(80);
+  await saved(page);
+  await app.stop();
+
+  await page.goto(await app.start());
+  await expect(canvas(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  const before = line().points[1][0];
+  const shape = app.shapes("Plan").find(({ id }: any) => id === "b") as any;
+  expect(shape.boundElements).toHaveLength(1);
+  // the view is centred on the whole drawing again: 0 to 500, and 0 to 230
+  const { width, height } = page.viewportSize()!;
+  const now = (x: number, y: number) => [width / 2 + x - 250, height / 2 + y - 115] as const;
+  await drag(now(450, 190), now(530, 190));
+  await expect.poll(() => line().points[1][0]).toBeGreaterThan(before + 60);
+});
+
+test("drag tools from the toolbar, and click to see properties", async ({ app, page }) => {
+  // The system dialog cannot be used in a test. The normal file input can.
+  await page.addInitScript(() => delete (window as any).showOpenFilePicker);
+  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  const tool = (name: string) => page.getByTestId(`toolbar-${name}`).locator("..");
+  const properties = page.locator(".App-menu__left");
+  await tool("rectangle").click();
+  await expect(properties).toContainText("Stroke");
+  await canvas(page).click({ position: { x: 500, y: 300 } });
+  await tool("rectangle").dragTo(canvas(page), { targetPosition: { x: 500, y: 300 } });
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "rectangle", width: 140, height: 80 }]);
+
+  await tool("image").click(); // no file dialog
+  await expect(properties).toContainText("Opacity");
+  const chooser = page.waitForEvent("filechooser");
+  await tool("image").dragTo(canvas(page), { targetPosition: { x: 800, y: 500 } });
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") });
+  await expect.poll(() => app.shapes("Plan").map(({ type }) => type)).toEqual(["rectangle", "image"]);
+
+  await tool("text").click();
+  await canvas(page).click({ position: { x: 500, y: 550 } });
+  await page.keyboard.type("Hello");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{}, {}, { type: "text", text: "Hello" }]);
+});
+
+for (const width of [1280, 950]) {
+  test(`the side bar opens the library, icons, and help in a window ${width} wide`, async ({ app, page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    // The system dialogs cannot be used in a test. The normal ones can.
+    await page.addInitScript(() => {
+      delete (window as any).showOpenFilePicker;
+      delete (window as any).showSaveFilePicker;
+    });
+    app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+    await page.goto(await app.start());
+    const button = (name: string) => page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name });
+    const panel = page.locator(".sidebar");
+    const box = async (locator = panel) => (await locator.boundingBox())!;
+    const bar = await button("Library").boundingBox();
+
+    await button("Library").click();
+    await expect(panel.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+    const place = await box();
+    await button("Custom Icons").click();
+    await expect(panel.getByRole("heading", { name: "Custom Icons" })).toBeVisible();
+    expect(await box()).toEqual(place);
+    expect(await button("Library").boundingBox()).toEqual(bar);
+    await button("Library").click();
+
+    const menu = panel.locator(".dropdown-menu-container");
+    const openMenu = async () => {
+      await panel.locator(".dropdown-menu-button").click();
+      const inner = await box(menu);
+      expect(inner.x).toBeGreaterThanOrEqual(place.x);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(place.x + place.width);
+    };
+    await openMenu();
+    const chooser = page.waitForEvent("filechooser");
+    await menu.getByText("Open").click();
+    const item = { id: "item", status: "unpublished", created: 1, elements: [rectangle("a")] };
+    const library = JSON.stringify({ type: "kladodrawlib", version: 2, source: "test", libraryItems: [item] });
+    await (await chooser).setFiles({ name: "x.kladodrawlib", mimeType: "application/json", buffer: Buffer.from(library) });
+    const items = panel.locator(".library-unit__active");
+    await expect(items).toHaveCount(1);
+    await items.dragTo(canvas(page), { targetPosition: { x: 350, y: 400 } });
+    await expect.poll(() => app.shapes("Plan").length).toBe(1);
+
+    // A selected shape is offered in the panel too, so select nothing.
+    await canvas(page).click({ position: { x: 350, y: 600 } });
+    // The panel closes by itself in a narrow window.
+    if (!(await panel.count())) {
+      await button("Library").click();
+    }
+    await openMenu();
+    const saving = page.waitForEvent("download");
+    await menu.getByText("Save to").click();
+    expect(JSON.parse(fs.readFileSync(await (await saving).path(), "utf8")).libraryItems).toHaveLength(1);
+    await openMenu();
+    await menu.getByText("Reset library").click();
+    await page.getByRole("button", { name: "Confirm" }).click();
+    await expect(items).toHaveCount(0);
+
+    await page.keyboard.press("Control+f");
+    await expect(panel.getByRole("heading", { name: "Find on canvas" })).toBeVisible();
+    await button("Library").click();
+    await expect(panel.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+    await button("Library").click();
+    await expect(panel).toHaveCount(0);
+    await button("Help").click();
+    await expect(page.locator(".HelpDialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".HelpDialog")).toHaveCount(0);
+  });
+}

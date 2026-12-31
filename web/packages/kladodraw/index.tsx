@@ -26,6 +26,7 @@ const KladodrawBase = (props: KladodrawProps) => {
     kladodrawAPI,
     isCollaborating = false,
     onPointerUpdate,
+    addByDragOnly,
     renderTopRightUI,
     langCode = defaultLang.code,
     viewModeEnabled,
@@ -117,6 +118,7 @@ const KladodrawBase = (props: KladodrawProps) => {
           kladodrawAPI={kladodrawAPI}
           isCollaborating={isCollaborating}
           onPointerUpdate={onPointerUpdate}
+          addByDragOnly={addByDragOnly}
           renderTopRightUI={renderTopRightUI}
           langCode={langCode}
           viewModeEnabled={viewModeEnabled}

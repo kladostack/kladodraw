@@ -779,6 +779,7 @@ describe("Test Transform", () => {
         elementId: "rect-1",
         focus: -0,
         gap: 14,
+        fixedPoint: [expect.any(Number), expect.any(Number)],
       });
       expect(rect.boundElements).toStrictEqual([
         {

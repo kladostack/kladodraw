@@ -22,7 +22,8 @@ import {
   refreshTextDimensions,
 } from "../element";
 import {
-  isArrowElement,
+  isBindableElement,
+  isBindingElement,
   isElbowArrow,
   isFixedPointBinding,
   isLinearElement,
@@ -52,7 +53,7 @@ import { normalizeLink } from "./url";
 import { syncInvalidIndices } from "../fractionalIndex";
 import { getSizeFromPoints } from "../points";
 import { getLineHeight } from "../fonts";
-import { normalizeFixedPoint } from "../element/binding";
+import { fixEndInPlace, normalizeFixedPoint } from "../element/binding";
 import {
   getNormalizedGridSize,
   getNormalizedGridStep,
@@ -554,16 +555,35 @@ export const restoreElements = (
       if (
         element.startBinding &&
         (!restoredElementsMap.has(element.startBinding.elementId) ||
-          !isArrowElement(element))
+          !isBindingElement(element))
       ) {
         (element as Mutable<KladodrawLinearElement>).startBinding = null;
       }
       if (
         element.endBinding &&
         (!restoredElementsMap.has(element.endBinding.elementId) ||
-          !isArrowElement(element))
+          !isBindingElement(element))
       ) {
         (element as Mutable<KladodrawLinearElement>).endBinding = null;
+      }
+      if (!isElbowArrow(element)) {
+        // The place of an end wins over what is saved with it, because another
+        // version may have moved the end without knowing about fixed points.
+        for (const end of ["start", "end"] as const) {
+          const field = `${end}Binding` as const;
+          const binding = element[field];
+          const shape =
+            binding && restoredElementsMap.get(binding.elementId);
+          if (binding && shape && isBindableElement(shape)) {
+            (element as Mutable<KladodrawLinearElement>)[field] = fixEndInPlace(
+              element,
+              binding,
+              shape,
+              end,
+              restoredElementsMap,
+            );
+          }
+        }
       }
     }
   }

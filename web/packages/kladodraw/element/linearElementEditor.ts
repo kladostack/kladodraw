@@ -451,6 +451,11 @@ export class LinearElementEditor {
           ] = bindingElement;
         }
       }
+      if (element.type === "line" && isPathALoop(element.points)) {
+        // the line was closed, so its ends follow each other instead
+        bindings.startBindingElement = null;
+        bindings.endBindingElement = null;
+      }
     }
 
     return {

@@ -1,3 +1,4 @@
+import { useAppProps } from "./App";
 import React, {
   useCallback,
   useEffect,
@@ -18,7 +19,6 @@ import Stack from "./Stack";
 import { MIME_TYPES } from "../constants";
 import Spinner from "./Spinner";
 import { duplicateElements } from "../element/newElement";
-import { LibraryMenuControlButtons } from "./LibraryMenuControlButtons";
 import { LibraryDropdownMenu } from "./LibraryMenuHeaderContent";
 import {
   LibraryMenuSection,
@@ -59,6 +59,7 @@ export default function LibraryMenuItems({
   selectedItems: LibraryItem["id"][];
   onSelectItems: (id: LibraryItem["id"][]) => void;
 }) {
+  const { addByDragOnly } = useAppProps();
   const libraryContainerRef = useRef<HTMLDivElement>(null);
   const scrollPosition = useScrollPosition<HTMLDivElement>(libraryContainerRef);
 
@@ -79,13 +80,6 @@ export default function LibraryMenuItems({
     () => libraryItems.filter((item) => item.status === "published"),
     [libraryItems],
   );
-
-  const showBtn = !libraryItems.length && !pendingElements.length;
-
-  const isLibraryEmpty =
-    !pendingElements.length &&
-    !unpublishedItems.length &&
-    !publishedItems.length;
 
   const [lastSelectedItem, setLastSelectedItem] = useState<
     LibraryItem["id"] | null
@@ -191,11 +185,11 @@ export default function LibraryMenuItems({
 
   const onItemClick = useCallback(
     (id: LibraryItem["id"] | null) => {
-      if (id) {
+      if (id && !addByDragOnly) {
         onInsertLibraryItems(getInsertedElements(id));
       }
     },
-    [getInsertedElements, onInsertLibraryItems],
+    [addByDragOnly, getInsertedElements, onInsertLibraryItems],
   );
 
   const itemsRenderedPerBatch =
@@ -206,21 +200,13 @@ export default function LibraryMenuItems({
   return (
     <div
       className="library-menu-items-container"
-      style={
-        pendingElements.length ||
-        unpublishedItems.length ||
-        publishedItems.length
-          ? { justifyContent: "flex-start" }
-          : { borderBottom: 0 }
-      }
+      style={{ justifyContent: "flex-start" }}
     >
-      {!isLibraryEmpty && (
-        <LibraryDropdownMenu
-          selectedItems={selectedItems}
-          onSelectItems={onSelectItems}
-          className="library-menu-dropdown-container--in-heading"
-        />
-      )}
+      <LibraryDropdownMenu
+        selectedItems={selectedItems}
+        onSelectItems={onSelectItems}
+        className="library-menu-dropdown-container--in-heading"
+      />
       <Stack.Col
         className="library-menu-items-container__items"
         align="start"
@@ -232,11 +218,9 @@ export default function LibraryMenuItems({
         ref={libraryContainerRef}
       >
         <>
-          {!isLibraryEmpty && (
-            <div className="library-menu-items-container__header">
-              {t("labels.personalLib")}
-            </div>
-          )}
+          <div className="library-menu-items-container__header">
+            {t("labels.personalLib")}
+          </div>
           {isLoading && (
             <div
               style={{
@@ -287,9 +271,7 @@ export default function LibraryMenuItems({
         </>
 
         <>
-          {(publishedItems.length > 0 ||
-            pendingElements.length > 0 ||
-            unpublishedItems.length > 0) && (
+          {publishedItems.length > 0 && (
             <div className="library-menu-items-container__header library-menu-items-container__header--excal">
               {t("labels.kladodrawLib")}
             </div>
@@ -306,36 +288,8 @@ export default function LibraryMenuItems({
                 svgCache={svgCache}
               />
             </LibraryMenuSectionGrid>
-          ) : unpublishedItems.length > 0 ? (
-            <div
-              style={{
-                margin: "1rem 0",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "100%",
-                fontSize: ".9rem",
-              }}
-            >
-              {t("library.noItems")}
-            </div>
           ) : null}
         </>
-
-        {showBtn && (
-          <LibraryMenuControlButtons
-            style={{ padding: "16px 0", width: "100%" }}
-            id={id}
-            libraryReturnUrl={libraryReturnUrl}
-            theme={theme}
-          >
-            <LibraryDropdownMenu
-              selectedItems={selectedItems}
-              onSelectItems={onSelectItems}
-            />
-          </LibraryMenuControlButtons>
-        )}
       </Stack.Col>
     </div>
   );

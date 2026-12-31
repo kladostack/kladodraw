@@ -597,18 +597,20 @@ describe("text element", () => {
     });
 
     expect(boundArrow.endBinding?.elementId).toEqual(text.id);
+    // the end is 2 to the left of the text, and keeps its place in proportion
+    const place = -2 / text.width;
 
     UI.resize(text, "ne", [40, 0]);
 
-    expect(boundArrow.width + boundArrow.endBinding!.gap).toBeCloseTo(30);
+    expect(boundArrow.x + boundArrow.width).toBeCloseTo(
+      text.x + place * text.width,
+    );
 
-    const textWidth = text.width;
-    const scale = 20 / text.height;
     UI.resize(text, "nw", [50, 20]);
 
     expect(boundArrow.endBinding?.elementId).toEqual(text.id);
-    expect(boundArrow.width + boundArrow.endBinding!.gap).toBeCloseTo(
-      30 + textWidth * scale,
+    expect(boundArrow.x + boundArrow.width).toBeCloseTo(
+      text.x + place * text.width,
     );
   });
 
@@ -807,20 +809,17 @@ describe("image element", () => {
     });
 
     expect(arrow.endBinding?.elementId).toEqual(image.id);
+    // the end is 2 to the left of the image, and keeps its place in proportion
+    const place = -2 / image.width;
 
     UI.resize(image, "ne", [40, 0]);
 
-    expect(arrow.width + arrow.endBinding!.gap).toBeCloseTo(31, 0);
+    expect(arrow.x + arrow.width).toBeCloseTo(image.x + place * image.width);
 
-    const imageWidth = image.width;
-    const scale = 20 / image.height;
     UI.resize(image, "nw", [50, 20]);
 
     expect(arrow.endBinding?.elementId).toEqual(image.id);
-    expect(Math.floor(arrow.width + arrow.endBinding!.gap)).toBeCloseTo(
-      30 + imageWidth * scale,
-      0,
-    );
+    expect(arrow.x + arrow.width).toBeCloseTo(image.x + place * image.width);
   });
 });
 
@@ -1024,8 +1023,14 @@ describe("multiple selection", () => {
 
     expect(leftBoundArrow.x).toBeCloseTo(-110);
     expect(leftBoundArrow.y).toBeCloseTo(50);
-    expect(leftBoundArrow.width).toBeCloseTo(143, 0);
-    expect(leftBoundArrow.height).toBeCloseTo(7, 0);
+    // the end was 10 to the left of the rectangle, half way down
+    expect(leftBoundArrow.x + leftBoundArrow.width).toBeCloseTo(
+      rectangle.x - (10 / 100) * rectangle.width,
+    );
+    expect(leftBoundArrow.y + leftBoundArrow.height).toBeCloseTo(
+      rectangle.y + 0.5 * rectangle.height,
+      1,
+    );
     expect(leftBoundArrow.angle).toEqual(0);
     expect(leftBoundArrow.startBinding).toBeNull();
     expect(leftBoundArrow.endBinding?.gap).toBeCloseTo(10);

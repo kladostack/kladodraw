@@ -806,7 +806,11 @@ describe("Test Linear Elements", () => {
 
     it("in-editor dragging a line point covered by another element", () => {
       createTwoPointerLinearElement("line");
-      const line = h.elements[0] as KladodrawLinearElement;
+      // so that the point stays where it is dropped
+      const line = {
+        ...h.elements[0],
+        attachToShapes: false,
+      } as KladodrawLinearElement;
       API.setElements([
         line,
         API.createElement({
@@ -1238,7 +1242,9 @@ describe("Test Linear Elements", () => {
       mouse.downAt(rect.x, rect.y);
       mouse.moveTo(200, 0);
       mouse.upAt(200, 0);
-      expect(arrow.width).toBeCloseTo(204, 0);
+      // The end was 10 to the left of a shape that is now twice as wide. It keeps
+      // its place in proportion, and the shape starts at 200.
+      expect(arrow.width).toBeCloseTo(200 - 2 * 10 - -10, 0);
       expect(rect.x).toBe(200);
       expect(rect.y).toBe(0);
       expect(handleBindTextResizeSpy).toHaveBeenCalledWith(

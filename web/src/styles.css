@@ -229,3 +229,205 @@ body,
   font-size: 0.75rem;
   white-space: pre-wrap;
 }
+
+.workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.workspace > .canvas {
+  min-width: 0;
+}
+
+.side-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0.375rem;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+
+.side-bar[hidden] {
+  display: none;
+}
+
+.side-bar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  color: var(--text);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.side-bar button:hover,
+.side-bar button[aria-pressed="true"] {
+  background: var(--hover);
+}
+
+.side-bar button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.side-bar svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.side-bar-end {
+  margin-top: auto;
+}
+
+/* The side bar has these buttons of the engine. */
+.kladodraw .help-icon,
+.kladodraw .sidebar-trigger__label-element {
+  display: none;
+}
+
+/* Empty text of the library looks like the one of the custom icons. */
+.kladodraw .library-menu-items__no-items {
+  text-align: left;
+}
+
+.kladodraw .library-menu-items__no-items__label {
+  color: inherit;
+  font-size: inherit;
+}
+
+.icons-title,
+.kladodraw .sidebar__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.icons {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 1rem 0.75rem;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.icons header,
+.icon-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.icons h3,
+.icons p {
+  margin: 0;
+}
+
+.icons h3 {
+  overflow: hidden;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icons button {
+  padding: 0.35rem 0.6rem;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.icons button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.icons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.icons header button {
+  flex: none;
+  color: var(--muted);
+  border-color: transparent;
+}
+
+.icon-actions button {
+  flex: 1;
+}
+
+.icons input[type="search"] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.45rem;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  font: inherit;
+}
+
+.icon-sets {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.icon-sets section + section {
+  margin-top: 1rem;
+}
+
+.icons summary {
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+
+.icons small {
+  color: var(--muted);
+}
+
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.25rem;
+  padding: 0.25rem 0;
+}
+
+.icon-grid button {
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0.25rem;
+  border-color: transparent;
+}
+
+.icon-grid button[aria-pressed="true"] {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.icon-grid img {
+  pointer-events: none;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.icons .more {
+  width: 100%;
+}

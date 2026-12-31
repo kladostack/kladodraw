@@ -1,3 +1,4 @@
+import { isInitializedImageElement } from "../element/typeChecks";
 import { useState } from "react";
 import type { ActionManager } from "../actions/manager";
 import type {
@@ -28,6 +29,7 @@ import {
   isElbowArrow,
   isImageElement,
   isLinearElement,
+  isLinearElementType,
   isTextElement,
 } from "../element/typeChecks";
 import clsx from "clsx";
@@ -41,12 +43,13 @@ import {
 import "./Actions.scss";
 import DropdownMenu from "./dropdownMenu/DropdownMenu";
 import {
-  extraToolsIcon,
+  moreToolsIcon,
   frameToolIcon,
   laserPointerToolIcon,
 } from "./icons";
 import { KEYS } from "../keys";
-import { CLASSES } from "../constants";
+import { CLASSES, MIME_TYPES } from "../constants";
+import { isDraggableTool, isIconTool } from "../scene/comparisons";
 import { alignActionsPredicate } from "../actions/actionAlign";
 
 export const canChangeStrokeColor = (
@@ -171,6 +174,11 @@ export const SelectedShapeActions = ({
         <>{renderAction("changeArrowType")}</>
       )}
 
+      {(isLinearElementType(appState.activeTool.type) ||
+        targetElements.some(isLinearElement)) && (
+        <>{renderAction("changeAttachToShapes")}</>
+      )}
+
       {(appState.activeTool.type === "text" ||
         targetElements.some(isTextElement)) && (
         <>
@@ -188,6 +196,13 @@ export const SelectedShapeActions = ({
         targetElements.some((element) => canHaveArrowheads(element.type))) && (
         <>{renderAction("changeArrowhead")}</>
       )}
+
+      {(isIconTool(appState.activeTool) ||
+        targetElements.some(
+          (element) =>
+            isInitializedImageElement(element) &&
+            app.files[element.fileId]?.mimeType === MIME_TYPES.svg,
+        )) && <>{renderAction("changeKeepColors")}</>}
 
       {renderAction("changeOpacity")}
 
@@ -308,6 +323,14 @@ export const ShapesSwitcher = ({
             aria-label={capitalizeString(label)}
             aria-keyshortcuts={shortcut}
             data-testid={`toolbar-${value}`}
+            onDragStart={
+              app.props.addByDragOnly && isDraggableTool(value)
+                ? (event) => {
+                    event.dataTransfer.setData(MIME_TYPES.kladodrawTool, value);
+                    event.dataTransfer.effectAllowed = "copy";
+                  }
+                : undefined
+            }
             onPointerDown={({ pointerType }) => {
               if (!appState.penDetected && pointerType === "pen") {
                 app.togglePenMode(true);
@@ -345,7 +368,7 @@ export const ShapesSwitcher = ({
           onToggle={() => setIsExtraToolsMenuOpen(!isExtraToolsMenuOpen)}
           title={t("toolBar.extraTools")}
         >
-          {extraToolsIcon}
+          {moreToolsIcon}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
           onClickOutside={() => setIsExtraToolsMenuOpen(false)}

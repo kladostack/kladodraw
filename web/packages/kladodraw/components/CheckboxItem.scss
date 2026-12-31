@@ -83,6 +83,30 @@
       align-items: center;
     }
 
+    // sits between the other properties of a line
+    &.attach-to-shapes {
+      margin: 0;
+      font-size: 0.75rem;
+
+      .Checkbox-box {
+        width: 1rem;
+        height: 1rem;
+        margin: 0 0.5rem 0 1px;
+        color: var(--color-primary);
+        background-color: transparent;
+        box-shadow: 0 0 0 1px var(--color-primary);
+
+        svg {
+          width: 0.75rem;
+          height: 0.75rem;
+        }
+      }
+
+      &.is-checked .Checkbox-box {
+        background-color: var(--color-primary-light);
+      }
+    }
+
     .kladodraw-tooltip-icon {
       width: 1em;
       height: 1em;

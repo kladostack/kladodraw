@@ -1,0 +1,2378 @@
+diff --git a/kladodraw/actions/actionProperties.tsx b/kladodraw/actions/actionProperties.tsx
+--- a/kladodraw/actions/actionProperties.tsx
++++ b/kladodraw/actions/actionProperties.tsx
+@@ -9,6 +9,7 @@ import {
+ } from "../colors";
+ import { trackEvent } from "../analytics";
+ import { ButtonIconSelect } from "../components/ButtonIconSelect";
++import { CheckboxItem } from "../components/CheckboxItem";
+ import { ColorPicker } from "../components/ColorPicker/ColorPicker";
+ import { IconPicker } from "../components/IconPicker";
+ import { FontPicker } from "../components/FontPicker/FontPicker";
+@@ -74,7 +75,9 @@ import {
+ import { mutateElement, newElementWith } from "../element/mutateElement";
+ import { getBoundTextElement } from "../element/textElement";
+ import {
++  attachesToShapes,
+   isArrowElement,
++  isBindingTool,
+   isBoundToContainer,
+   isElbowArrow,
+   isLinearElement,
+@@ -116,6 +119,7 @@ import {
+   bindPointToSnapToElementOutline,
+   calculateFixedPointForElbowArrowBinding,
+   getHoveredElementForBinding,
++  setAttachToShapes,
+   updateBoundElements,
+ } from "../element/binding";
+ import { LinearElementEditor } from "../element/linearElementEditor";
+@@ -1775,3 +1779,57 @@ export const actionChangeArrowType = register({
+     );
+   },
+ });
++
++export const actionChangeAttachToShapes = register({
++  name: "changeAttachToShapes",
++  label: "labels.attachToShapes",
++  trackEvent: false,
++  perform: (elements, appState, value: boolean, app) => {
++    const selected = getSelectedElements(elements, appState).filter(
++      isLinearElement,
++    );
++    const { type: tool } = appState.activeTool;
++    const types = selected.length
++      ? selected.map(({ type }) => type)
++      : tool === "line" || tool === "arrow"
++      ? [tool]
++      : [];
++
++    selected.forEach((element) =>
++      setAttachToShapes(element, value, app.scene, appState.zoom),
++    );
++
++    return {
++      elements,
++      appState: {
++        ...appState,
++        currentItemAttach: {
++          ...appState.currentItemAttach,
++          ...Object.fromEntries(types.map((type) => [type, value])),
++        },
++      },
++      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++    };
++  },
++  PanelComponent: ({ elements, appState, updateData }) => {
++    const selected = getSelectedElements(elements, appState).filter(
++      isLinearElement,
++    );
++    return (
++      <CheckboxItem
++        className="attach-to-shapes"
++        checked={
++          selected.length
++            ? selected.every(attachesToShapes)
++            : isBindingTool(
++                appState.activeTool.type,
++                appState.currentItemAttach,
++              )
++        }
++        onChange={(checked) => updateData(checked)}
++      >
++        {t("labels.attachToShapes")}
++      </CheckboxItem>
++    );
++  },
++});
+diff --git a/kladodraw/actions/types.ts b/kladodraw/actions/types.ts
+--- a/kladodraw/actions/types.ts
++++ b/kladodraw/actions/types.ts
+@@ -67,6 +67,7 @@ export type ActionName =
+   | "changeStrokeStyle"
+   | "changeArrowhead"
+   | "changeArrowType"
++  | "changeAttachToShapes"
+   | "changeOpacity"
+   | "changeFontSize"
+   | "toggleCanvasMenu"
+diff --git a/kladodraw/appState.ts b/kladodraw/appState.ts
+--- a/kladodraw/appState.ts
++++ b/kladodraw/appState.ts
+@@ -153,6 +153,7 @@ const APP_STATE_STORAGE_CONF = (<
+     export: false,
+     server: false,
+   },
++  currentItemAttach: { browser: true, export: false, server: false },
+   currentItemArrowType: {
+     browser: true,
+     export: false,
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -28,6 +28,7 @@ import {
+   isElbowArrow,
+   isImageElement,
+   isLinearElement,
++  isLinearElementType,
+   isTextElement,
+ } from "../element/typeChecks";
+ import clsx from "clsx";
+@@ -171,6 +172,11 @@ export const SelectedShapeActions = ({
+         <>{renderAction("changeArrowType")}</>
+       )}
+ 
++      {(isLinearElementType(appState.activeTool.type) ||
++        targetElements.some(isLinearElement)) && (
++        <>{renderAction("changeAttachToShapes")}</>
++      )}
++
+       {(appState.activeTool.type === "text" ||
+         targetElements.some(isTextElement)) && (
+         <>
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -150,7 +150,7 @@ import {
+   hasBoundTextElement,
+   isArrowElement,
+   isBindingElement,
+-  isBindingElementType,
++  isBindingTool,
+   isBoundToContainer,
+   isFrameLikeElement,
+   isImageElement,
+@@ -5790,7 +5790,9 @@ class App extends React.Component<AppProps, AppState> {
+       }
+     }
+ 
+-    if (isBindingElementType(this.state.activeTool.type)) {
++    if (
++      isBindingTool(this.state.activeTool.type, this.state.currentItemAttach)
++    ) {
+       // Hovering with a selected tool or creating new linear element via click
+       // and point
+       const { newElement } = this.state;
+@@ -7737,8 +7739,10 @@ class App extends React.Component<AppProps, AppState> {
+           ),
+         };
+       });
++      const attach = this.state.currentItemAttach?.[elementType];
+       mutateElement(element, {
+         points: [...element.points, pointFrom<LocalPoint>(0, 0)],
++        ...(attach === undefined ? {} : { attachToShapes: attach }),
+       });
+       const boundElement = getHoveredElementForBinding(
+         pointerDownState.origin,
+diff --git a/kladodraw/components/CheckboxItem.scss b/kladodraw/components/CheckboxItem.scss
+--- a/kladodraw/components/CheckboxItem.scss
++++ b/kladodraw/components/CheckboxItem.scss
+@@ -83,6 +83,30 @@
+       align-items: center;
+     }
+ 
++    // sits between the other properties of a line
++    &.attach-to-shapes {
++      margin: 0;
++      font-size: 0.75rem;
++
++      .Checkbox-box {
++        width: 1rem;
++        height: 1rem;
++        margin: 0 0.5rem 0 1px;
++        color: var(--color-primary);
++        background-color: transparent;
++        box-shadow: 0 0 0 1px var(--color-primary);
++
++        svg {
++          width: 0.75rem;
++          height: 0.75rem;
++        }
++      }
++
++      &.is-checked .Checkbox-box {
++        background-color: var(--color-primary-light);
++      }
++    }
++
+     .kladodraw-tooltip-icon {
+       width: 1em;
+       height: 1em;
+diff --git a/kladodraw/data/__snapshots__/transform.test.ts.snap b/kladodraw/data/__snapshots__/transform.test.ts.snap
+--- a/kladodraw/data/__snapshots__/transform.test.ts.snap
++++ b/kladodraw/data/__snapshots__/transform.test.ts.snap
+@@ -88,6 +88,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "ellipse-1",
++    "fixedPoint": [
++      0.04,
++      0.4633333333333333,
++    ],
+     "focus": -0.007519379844961235,
+     "gap": 11.562288374879595,
+   },
+@@ -118,6 +122,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id49",
++    "fixedPoint": [
++      1,
++      0.5,
++    ],
+     "focus": -0.0813953488372095,
+     "gap": 1,
+   },
+@@ -144,6 +152,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "ellipse-1",
++    "fixedPoint": [
++      -0.01,
++      0.44666666666666666,
++    ],
+     "focus": 0.10666666666666667,
+     "gap": 3.8343264684446097,
+   },
+@@ -174,6 +186,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "diamond-1",
++    "fixedPoint": [
++      0.9357142857142857,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 4.545343408287929,
+   },
+@@ -334,6 +350,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing t
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "text-2",
++    "fixedPoint": [
++      -2.05,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 14,
+   },
+@@ -364,6 +384,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing t
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "text-1",
++    "fixedPoint": [
++      1,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -436,6 +460,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to shapes whe
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id42",
++    "fixedPoint": [
++      0,
++      0.5,
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -466,6 +494,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to shapes whe
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id41",
++    "fixedPoint": [
++      1,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -612,6 +644,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to text when
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id46",
++    "fixedPoint": [
++      0,
++      0.5,
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -642,6 +678,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to text when
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id45",
++    "fixedPoint": [
++      1,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -1474,6 +1514,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "Alice",
++    "fixedPoint": [
++      -0.07542628418945944,
++      0.5,
++    ],
+     "focus": -0,
+     "gap": 5.299874999999986,
+   },
+@@ -1506,6 +1550,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "Bob",
++    "fixedPoint": [
++      1.000004978564514,
++      0.5,
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -1537,6 +1585,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "B",
++    "fixedPoint": [
++      0.46387050630528887,
++      0.48466257668711654,
++    ],
+     "focus": 0,
+     "gap": 14,
+   },
+@@ -1565,6 +1617,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "Bob",
++    "fixedPoint": [
++      0.39381496335223337,
++      1,
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+diff --git a/kladodraw/data/restore.ts b/kladodraw/data/restore.ts
+--- a/kladodraw/data/restore.ts
++++ b/kladodraw/data/restore.ts
+@@ -22,7 +22,8 @@ import {
+   refreshTextDimensions,
+ } from "../element";
+ import {
+-  isArrowElement,
++  isBindableElement,
++  isBindingElement,
+   isElbowArrow,
+   isFixedPointBinding,
+   isLinearElement,
+@@ -52,7 +53,7 @@ import { normalizeLink } from "./url";
+ import { syncInvalidIndices } from "../fractionalIndex";
+ import { getSizeFromPoints } from "../points";
+ import { getLineHeight } from "../fonts";
+-import { normalizeFixedPoint } from "../element/binding";
++import { fixEndInPlace, normalizeFixedPoint } from "../element/binding";
+ import {
+   getNormalizedGridSize,
+   getNormalizedGridStep,
+@@ -554,17 +555,36 @@ export const restoreElements = (
+       if (
+         element.startBinding &&
+         (!restoredElementsMap.has(element.startBinding.elementId) ||
+-          !isArrowElement(element))
++          !isBindingElement(element))
+       ) {
+         (element as Mutable<KladodrawLinearElement>).startBinding = null;
+       }
+       if (
+         element.endBinding &&
+         (!restoredElementsMap.has(element.endBinding.elementId) ||
+-          !isArrowElement(element))
++          !isBindingElement(element))
+       ) {
+         (element as Mutable<KladodrawLinearElement>).endBinding = null;
+       }
++      if (!isElbowArrow(element)) {
++        // The place of an end wins over what is saved with it, because another
++        // version may have moved the end without knowing about fixed points.
++        for (const end of ["start", "end"] as const) {
++          const field = `${end}Binding` as const;
++          const binding = element[field];
++          const shape =
++            binding && restoredElementsMap.get(binding.elementId);
++          if (binding && shape && isBindableElement(shape)) {
++            (element as Mutable<KladodrawLinearElement>)[field] = fixEndInPlace(
++              element,
++              binding,
++              shape,
++              end,
++              restoredElementsMap,
++            );
++          }
++        }
++      }
+     }
+   }
+ 
+diff --git a/kladodraw/data/transform.test.ts b/kladodraw/data/transform.test.ts
+--- a/kladodraw/data/transform.test.ts
++++ b/kladodraw/data/transform.test.ts
+@@ -779,6 +779,7 @@ describe("Test Transform", () => {
+         elementId: "rect-1",
+         focus: -0,
+         gap: 14,
++        fixedPoint: [expect.any(Number), expect.any(Number)],
+       });
+       expect(rect.boundElements).toStrictEqual([
+         {
+diff --git a/kladodraw/element/binding.ts b/kladodraw/element/binding.ts
+--- a/kladodraw/element/binding.ts
++++ b/kladodraw/element/binding.ts
+@@ -25,7 +25,6 @@ import {
+ import type { AppState } from "../types";
+ import { isPointOnShape } from "@kladodraw/utils/collision";
+ import {
+-  isArrowElement,
+   isBindableElement,
+   isBindingElement,
+   isBoundToContainer,
+@@ -47,7 +46,12 @@ import {
+ } from "../utils";
+ import { KEYS } from "../keys";
+ import { getBoundTextElement, handleBindTextResize } from "./textElement";
+-import { aabbForElement, getElementShape, pointInsideBounds } from "../shapes";
++import {
++  aabbForElement,
++  getElementShape,
++  isPathALoop,
++  pointInsideBounds,
++} from "../shapes";
+ import {
+   compareHeading,
+   HEADING_DOWN,
+@@ -100,6 +104,8 @@ export const isBindingEnabled = (appState: AppState): boolean => {
+ };
+ 
+ export const FIXED_BINDING_DISTANCE = 5;
++/** Not 0, which means that the end points into the shape. */
++const LINE_BINDING_GAP = 1;
+ export const BINDING_HIGHLIGHT_THICKNESS = 10;
+ export const BINDING_HIGHLIGHT_OFFSET = 4;
+ 
+@@ -252,6 +258,18 @@ const getOriginalBindingsIfStillCloseToArrowEnds = (
+     ),
+   );
+ 
++/** An end that already has its place on a shape. */
++const hasFixedEnd = (
++  element: KladodrawLinearElement,
++  startOrEnd: "start" | "end",
++): boolean => {
++  const binding =
++    startOrEnd === "start" ? element.startBinding : element.endBinding;
++  return (
++    isElbowArrow(element) || (binding != null && isFixedPointBinding(binding))
++  );
++};
++
+ const getBindingStrategyForDraggingArrowEndpoints = (
+   selectedElement: NonDeleted<KladodrawLinearElement>,
+   isBindingEnabled: boolean,
+@@ -274,7 +292,7 @@ const getBindingStrategyForDraggingArrowEndpoints = (
+           zoom,
+         )
+       : null // If binding is disabled and start is dragged, break all binds
+-    : !isElbowArrow(selectedElement)
++    : !hasFixedEnd(selectedElement, "start")
+     ? // We have to update the focus and gap of the binding, so let's rebind
+       getElligibleElementForBindingElement(
+         selectedElement,
+@@ -294,7 +312,7 @@ const getBindingStrategyForDraggingArrowEndpoints = (
+           zoom,
+         )
+       : null // If binding is disabled and end is dragged, break all binds
+-    : !isElbowArrow(selectedElement)
++    : !hasFixedEnd(selectedElement, "end")
+     ? // We have to update the focus and gap of the binding, so let's rebind
+       getElligibleElementForBindingElement(
+         selectedElement,
+@@ -480,35 +498,28 @@ export const bindLinearElement = (
+   startOrEnd: "start" | "end",
+   elementsMap: NonDeletedSceneElementsMap,
+ ): void => {
+-  if (!isArrowElement(linearElement)) {
++  const isLine = linearElement.type === "line";
++  if (
++    !isBindingElement(linearElement) ||
++    // the ends of a closed outline have to stay together
++    (isLine && isPathALoop(linearElement.points))
++  ) {
+     return;
+   }
+ 
+-  const binding: PointBinding | FixedPointBinding = {
+-    elementId: hoveredElement.id,
+-    ...(isElbowArrow(linearElement)
+-      ? {
+-          ...calculateFixedPointForElbowArrowBinding(
+-            linearElement,
+-            hoveredElement,
+-            startOrEnd,
+-            elementsMap,
+-          ),
+-          focus: 0,
+-          gap: 0,
+-        }
+-      : {
+-          ...normalizePointBinding(
+-            calculateFocusAndGap(
+-              linearElement,
+-              hoveredElement,
+-              startOrEnd,
+-              elementsMap,
+-            ),
+-            hoveredElement,
+-          ),
+-        }),
+-  };
++  const binding: PointBinding | FixedPointBinding = isElbowArrow(linearElement)
++    ? {
++        elementId: hoveredElement.id,
++        ...calculateFixedPointForElbowArrowBinding(
++          linearElement,
++          hoveredElement,
++          startOrEnd,
++          elementsMap,
++        ),
++        focus: 0,
++        gap: 0,
++      }
++    : attachEnd(linearElement, hoveredElement, startOrEnd, elementsMap);
+ 
+   mutateElement(linearElement, {
+     [startOrEnd === "start" ? "startBinding" : "endBinding"]: binding,
+@@ -519,12 +530,140 @@ export const bindLinearElement = (
+     mutateElement(hoveredElement, {
+       boundElements: (hoveredElement.boundElements || []).concat({
+         id: linearElement.id,
++        // also for a line, because every other type is read as bound text
+         type: "arrow",
+       }),
+     });
+   }
+ };
+ 
++const getEndPoint = (
++  element: KladodrawLinearElement,
++  startOrEnd: "start" | "end",
++  elementsMap: ElementsMap,
++) =>
++  LinearElementEditor.getPointAtIndexGlobalCoordinates(
++    element as NonDeleted<KladodrawLinearElement>,
++    startOrEnd === "start" ? 0 : -1,
++    elementsMap,
++  );
++
++/** The reverse of `getGlobalPointAtRatio`. */
++const getFixedPointAt = (
++  shape: KladodrawBindableElement,
++  point: GlobalPoint,
++): FixedPoint => {
++  const center = pointFrom<GlobalPoint>(
++    shape.x + shape.width / 2,
++    shape.y + shape.height / 2,
++  );
++  const [x, y] = pointRotateRads(point, center, -shape.angle as Radians);
++  return [
++    (x - shape.x) / (shape.width || 1),
++    (y - shape.y) / (shape.height || 1),
++  ];
++};
++
++/**
++ * Keeps the place of an end on its shape, or takes it from where the end is now
++ * when it has none or was moved. A drawing from an older version has none.
++ */
++export const fixEndInPlace = (
++  element: KladodrawLinearElement,
++  binding: PointBinding | FixedPointBinding,
++  shape: KladodrawBindableElement,
++  startOrEnd: "start" | "end",
++  elementsMap: ElementsMap,
++): FixedPointBinding => {
++  const end = getEndPoint(element, startOrEnd, elementsMap);
++  if (
++    isFixedPointBinding(binding) &&
++    pointDistance(
++      end,
++      getGlobalPointAtRatio(binding.fixedPoint, shape),
++    ) < 1
++  ) {
++    return binding;
++  }
++  return { ...binding, fixedPoint: getFixedPointAt(shape, end) };
++};
++
++/** Attaches an end of a line or a simple arrow at the place where it is. */
++const attachEnd = (
++  element: NonDeleted<KladodrawLinearElement>,
++  shape: KladodrawBindableElement,
++  startOrEnd: "start" | "end",
++  elementsMap: NonDeletedSceneElementsMap,
++): FixedPointBinding => {
++  const field = startOrEnd === "start" ? "startBinding" : "endBinding";
++  const isLine = element.type === "line";
++  // An older version of the app places the end by focus and gap.
++  const binding = {
++    elementId: shape.id,
++    ...normalizePointBinding(
++      calculateFocusAndGap(element, shape, startOrEnd, elementsMap),
++      shape,
++    ),
++    // a line touches the edge, an arrow keeps its distance
++    ...(isLine ? { gap: LINE_BINDING_GAP } : {}),
++  };
++
++  const current = element[field];
++  if (current?.elementId === shape.id && isFixedPointBinding(current)) {
++    const kept = fixEndInPlace(element, current, shape, startOrEnd, elementsMap);
++    if (kept === current) {
++      return { ...binding, fixedPoint: current.fixedPoint };
++    }
++  }
++
++  if (isLine) {
++    const point = updateBoundPoint(element, field, binding, shape, elementsMap);
++    if (point) {
++      LinearElementEditor.movePoints(element, [
++        { index: startOrEnd === "start" ? 0 : element.points.length - 1, point },
++      ]);
++    }
++  }
++  return fixEndInPlace(element, binding, shape, startOrEnd, elementsMap);
++};
++
++/** Attaches the ends that are at a shape now, or detaches both. */
++export const setAttachToShapes = (
++  element: NonDeleted<KladodrawLinearElement>,
++  attach: boolean,
++  scene: Scene,
++  zoom: AppState["zoom"],
++) => {
++  mutateElement(element, { attachToShapes: attach });
++  attachEndsInPlace(element, scene, zoom);
++};
++
++export const attachEndsInPlace = (
++  element: NonDeleted<KladodrawLinearElement>,
++  scene: Scene,
++  zoom: AppState["zoom"],
++) => {
++  const attach = isBindingElement(element);
++  const elementsMap = scene.getNonDeletedElementsMap();
++  const shapeAt = (startOrEnd: "start" | "end") =>
++    attach
++      ? getElligibleElementForBindingElement(
++          element,
++          startOrEnd,
++          elementsMap,
++          scene.getNonDeletedElements(),
++          zoom,
++        )
++      : null;
++  bindOrUnbindLinearElement(
++    element,
++    shapeAt("start"),
++    shapeAt("end"),
++    elementsMap,
++    scene,
++  );
++};
++
+ // Don't bind both ends of a simple segment
+ const isLinearElementSimpleAndAlreadyBoundOnOppositeEdge = (
+   linearElement: NonDeleted<KladodrawLinearElement>,
+@@ -773,16 +912,18 @@ export const updateBoundElements = (
+       endBounds = getElementBounds(endBindingElement, elementsMap);
+     }
+ 
++    // the distance of a line to the edge never scales
++    const scaledSize = element.type === "line" ? undefined : newSize;
+     const bindings = {
+       startBinding: maybeCalculateNewGapWhenScaling(
+         changedElement,
+         element.startBinding,
+-        newSize,
++        scaledSize,
+       ),
+       endBinding: maybeCalculateNewGapWhenScaling(
+         changedElement,
+         element.endBinding,
+-        newSize,
++        scaledSize,
+       ),
+     };
+ 
+@@ -1235,6 +1376,17 @@ const updateBoundPoint = (
+     );
+   }
+ 
++  if (isFixedPointBinding(binding)) {
++    return LinearElementEditor.pointFromAbsoluteCoords(
++      linearElement,
++      getGlobalPointAtRatio(
++        binding.fixedPoint,
++        bindableElement,
++      ),
++      elementsMap,
++    );
++  }
++
+   const adjacentPointIndex = edgePointIndex - direction;
+   const adjacentPoint = LinearElementEditor.getPointAtIndexGlobalCoordinates(
+     linearElement,
+@@ -1544,7 +1696,7 @@ const newBoundElements = (
+   nextBoundElements.push(
+     ...elementsToAdd.map(
+       (x) =>
+-        ({ id: x.id, type: x.type } as
++        ({ id: x.id, type: isLinearElement(x) ? "arrow" : x.type } as
+           | KladodrawArrowElement
+           | KladodrawTextElement),
+     ),
+@@ -1933,7 +2085,7 @@ const bindableElementsVisitor = <T>(
+     result.push(visit(elements.get(id), "containerId", id));
+   }
+ 
+-  if (isArrowElement(element)) {
++  if (isLinearElement(element)) {
+     if (element.startBinding) {
+       const id = element.startBinding.elementId;
+       result.push(visit(elements.get(id), "startBinding", id));
+@@ -2033,7 +2185,7 @@ export class BoundElement {
+           return;
+         }
+ 
+-        if (isArrowElement(boundElement)) {
++        if (isLinearElement(boundElement)) {
+           // rebind if not found!
+           updateElementWith(bindableElement, {
+             boundElements: newBoundElements(
+@@ -2177,9 +2329,13 @@ export class BindableElement {
+ export const getGlobalFixedPointForBindableElement = (
+   fixedPointRatio: [number, number],
+   element: KladodrawBindableElement,
+-): GlobalPoint => {
+-  const [fixedX, fixedY] = normalizeFixedPoint(fixedPointRatio);
++): GlobalPoint =>
++  getGlobalPointAtRatio(normalizeFixedPoint(fixedPointRatio), element);
+ 
++const getGlobalPointAtRatio = (
++  [fixedX, fixedY]: FixedPoint,
++  element: KladodrawBindableElement,
++): GlobalPoint => {
+   return pointRotateRads(
+     pointFrom(
+       element.x + element.width * fixedX,
+diff --git a/kladodraw/element/elbowArrow.ts b/kladodraw/element/elbowArrow.ts
+--- a/kladodraw/element/elbowArrow.ts
++++ b/kladodraw/element/elbowArrow.ts
+@@ -1174,6 +1174,7 @@ const getElbowArrowData = (
+   arrow: {
+     x: number;
+     y: number;
++    attachToShapes?: boolean;
+     startBinding: FixedPointBinding | null;
+     endBinding: FixedPointBinding | null;
+     startArrowhead: Arrowhead | null;
+@@ -1200,7 +1201,7 @@ const getElbowArrowData = (
+ 
+   let hoveredStartElement = startElement;
+   let hoveredEndElement = endElement;
+-  if (options?.isDragging) {
++  if (options?.isDragging && arrow.attachToShapes !== false) {
+     const elements = Array.from(elementsMap.values());
+     hoveredStartElement =
+       getHoveredElement(
+diff --git a/kladodraw/element/linearElementEditor.ts b/kladodraw/element/linearElementEditor.ts
+--- a/kladodraw/element/linearElementEditor.ts
++++ b/kladodraw/element/linearElementEditor.ts
+@@ -451,6 +451,11 @@ export class LinearElementEditor {
+           ] = bindingElement;
+         }
+       }
++      if (element.type === "line" && isPathALoop(element.points)) {
++        // the line was closed, so its ends follow each other instead
++        bindings.startBindingElement = null;
++        bindings.endBindingElement = null;
++      }
+     }
+ 
+     return {
+diff --git a/kladodraw/element/typeChecks.ts b/kladodraw/element/typeChecks.ts
+--- a/kladodraw/element/typeChecks.ts
++++ b/kladodraw/element/typeChecks.ts
+@@ -1,5 +1,5 @@
+ import { ROUNDNESS } from "../constants";
+-import type { ElementOrToolType } from "../types";
++import type { AppState, ElementOrToolType } from "../types";
+ import type { MarkNonNullable } from "../utility-types";
+ import { assertNever } from "../utils";
+ import type { Bounds } from "./bounds";
+@@ -132,15 +132,19 @@ export const isBindingElement = (
+   return (
+     element != null &&
+     (!element.locked || includeLocked === true) &&
+-    isBindingElementType(element.type)
++    attachesToShapes(element)
+   );
+ };
+ 
+-export const isBindingElementType = (
+-  elementType: ElementOrToolType,
+-): boolean => {
+-  return elementType === "arrow";
+-};
++export const attachesToShapes = (element: KladodrawElement): boolean =>
++  isLinearElement(element) && (element.attachToShapes ?? true);
++
++/** Whether a new element of this tool attaches to shapes. */
++export const isBindingTool = (
++  tool: ElementOrToolType,
++  chosen: AppState["currentItemAttach"],
++): boolean =>
++  (tool === "arrow" || tool === "line") && (chosen?.[tool] ?? true);
+ 
+ export const isBindableElement = (
+   element: KladodrawElement | null | undefined,
+diff --git a/kladodraw/element/types.ts b/kladodraw/element/types.ts
+--- a/kladodraw/element/types.ts
++++ b/kladodraw/element/types.ts
+@@ -315,6 +315,8 @@ export type KladodrawLinearElement = _KladodrawElementBase &
+     lastCommittedPoint: LocalPoint | null;
+     startBinding: PointBinding | null;
+     endBinding: PointBinding | null;
++    /** Missing means that it attaches. */
++    attachToShapes?: boolean;
+     startArrowhead: Arrowhead | null;
+     endArrowhead: Arrowhead | null;
+   }>;
+diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
+--- a/kladodraw/locales/en.json
++++ b/kladodraw/locales/en.json
+@@ -51,6 +51,7 @@
+     "arrowhead_crowfoot_one_or_many": "Crow's foot (one or many)",
+     "more_options": "More options",
+     "arrowtypes": "Arrow type",
++    "attachToShapes": "Attach to shapes",
+     "arrowtype_sharp": "Sharp arrow",
+     "arrowtype_round": "Curved arrow",
+     "arrowtype_elbowed": "Elbow arrow",
+diff --git a/kladodraw/tests/__snapshots__/history.test.tsx.snap b/kladodraw/tests/__snapshots__/history.test.tsx.snap
+--- a/kladodraw/tests/__snapshots__/history.test.tsx.snap
++++ b/kladodraw/tests/__snapshots__/history.test.tsx.snap
+@@ -197,7 +197,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+-  "height": "102.35417",
++  "height": 150,
+   "id": "id172",
+   "index": "a2",
+   "isDeleted": false,
+@@ -211,8 +211,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+       0,
+     ],
+     [
+-      "101.77517",
+-      "102.35417",
++      125,
++      150,
+     ],
+   ],
+   "roughness": 1,
+@@ -226,9 +226,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "strokeWidth": 2,
+   "type": "arrow",
+   "updated": 1,
+-  "version": 40,
+-  "width": "101.77517",
+-  "x": "0.70711",
++  "version": 39,
++  "width": 125,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -294,22 +294,30 @@ History {
+             "deleted": {
+               "endBinding": {
+                 "elementId": "id171",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": "0.00990",
+                 "gap": 1,
+               },
+-              "height": "0.98586",
++              "height": 1,
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  "98.58579",
+-                  "-0.98586",
++                  100,
++                  -1,
+                 ],
+               ],
+               "startBinding": {
+                 "elementId": "id170",
++                "fixedPoint": [
++                  1,
++                  "0.51000",
++                ],
+                 "focus": "0.02970",
+                 "gap": 1,
+               },
+@@ -317,22 +325,30 @@ History {
+             "inserted": {
+               "endBinding": {
+                 "elementId": "id171",
++                "fixedPoint": [
++                  0,
++                  "0.51000",
++                ],
+                 "focus": "-0.02000",
+                 "gap": 1,
+               },
+-              "height": "0.00000",
++              "height": 0,
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  "98.58579",
+-                  "0.00000",
++                  100,
++                  0,
+                 ],
+               ],
+               "startBinding": {
+                 "elementId": "id170",
++                "fixedPoint": [
++                  1,
++                  "0.51000",
++                ],
+                 "focus": "0.02000",
+                 "gap": 1,
+               },
+@@ -389,15 +405,15 @@ History {
+                 "focus": 0,
+                 "gap": 1,
+               },
+-              "height": "102.35417",
++              "height": 150,
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  "101.77517",
+-                  "102.35417",
++                  125,
++                  150,
+                 ],
+               ],
+               "startBinding": null,
+@@ -406,26 +422,34 @@ History {
+             "inserted": {
+               "endBinding": {
+                 "elementId": "id171",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": "0.00990",
+                 "gap": 1,
+               },
+-              "height": "0.98586",
++              "height": 1,
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  "98.58579",
+-                  "-0.98586",
++                  100,
++                  -1,
+                 ],
+               ],
+               "startBinding": {
+                 "elementId": "id170",
++                "fixedPoint": [
++                  1,
++                  "0.51000",
++                ],
+                 "focus": "0.02970",
+                 "gap": 1,
+               },
+-              "y": "0.99364",
++              "y": 1,
+             },
+           },
+           "id175" => Delta {
+@@ -737,7 +761,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "strokeWidth": 2,
+   "type": "rectangle",
+   "updated": 1,
+-  "version": 9,
++  "version": 19,
+   "width": 100,
+   "x": 150,
+   "y": -50,
+@@ -769,7 +793,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "strokeWidth": 2,
+   "type": "rectangle",
+   "updated": 1,
+-  "version": 9,
++  "version": 19,
+   "width": 100,
+   "x": 150,
+   "y": -50,
+@@ -817,9 +841,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "strokeWidth": 2,
+   "type": "arrow",
+   "updated": 1,
+-  "version": 30,
+-  "width": 50,
+-  "x": 200,
++  "version": 39,
++  "width": 100,
++  "x": 250,
+   "y": 0,
+ }
+ `;
+@@ -846,28 +870,64 @@ History {
+         "updated": Map {
+           "id167" => Delta {
+             "deleted": {
++              "endBinding": {
++                "elementId": "id166",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  50,
++                  -100,
+                   0,
+                 ],
+               ],
++              "startBinding": {
++                "elementId": "id165",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
++                "focus": 0,
++                "gap": 1,
++              },
+             },
+             "inserted": {
++              "endBinding": {
++                "elementId": "id166",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "points": [
+                 [
+                   0,
+                   0,
+                 ],
+                 [
+-                  100,
++                  -100,
+                   0,
+                 ],
+               ],
++              "startBinding": {
++                "elementId": "id165",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
++                "focus": 0,
++                "gap": 1,
++              },
+             },
+           },
+         },
+@@ -928,6 +988,10 @@ History {
+             "inserted": {
+               "endBinding": {
+                 "elementId": "id166",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -937,12 +1001,16 @@ History {
+                   0,
+                 ],
+                 [
+-                  50,
++                  -100,
+                   0,
+                 ],
+               ],
+               "startBinding": {
+                 "elementId": "id165",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -1238,7 +1306,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+-  "height": "1.30038",
++  "height": 50,
+   "id": "id178",
+   "index": "Zz",
+   "isDeleted": false,
+@@ -1252,8 +1320,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+       0,
+     ],
+     [
+-      "98.58579",
+-      "1.30038",
++      150,
++      50,
+     ],
+   ],
+   "roughness": 1,
+@@ -1276,8 +1344,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "type": "arrow",
+   "updated": 1,
+   "version": 11,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 150,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -1609,7 +1677,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+-  "height": "1.30038",
++  "height": 50,
+   "id": "id181",
+   "index": "a0",
+   "isDeleted": false,
+@@ -1623,8 +1691,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+       0,
+     ],
+     [
+-      "98.58579",
+-      "1.30038",
++      250,
++      -50,
+     ],
+   ],
+   "roughness": 1,
+@@ -1647,9 +1715,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "type": "arrow",
+   "updated": 1,
+   "version": 11,
+-  "width": "98.58579",
+-  "x": "0.70711",
+-  "y": 0,
++  "width": 250,
++  "x": -50,
++  "y": 50,
+ }
+ `;
+ 
+@@ -1767,7 +1835,7 @@ History {
+               "fillStyle": "solid",
+               "frameId": null,
+               "groupIds": [],
+-              "height": "11.27227",
++              "height": 50,
+               "index": "a0",
+               "isDeleted": false,
+               "lastCommittedPoint": null,
+@@ -1780,8 +1848,8 @@ History {
+                   0,
+                 ],
+                 [
+-                  "98.58579",
+-                  "11.27227",
++                  250,
++                  -50,
+                 ],
+               ],
+               "roughness": 1,
+@@ -1802,9 +1870,9 @@ History {
+               "strokeStyle": "solid",
+               "strokeWidth": 2,
+               "type": "arrow",
+-              "width": "98.58579",
+-              "x": "0.70711",
+-              "y": 0,
++              "width": 250,
++              "x": -50,
++              "y": 50,
+             },
+             "inserted": {
+               "isDeleted": true,
+@@ -2314,13 +2382,17 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id185",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+-  "height": "374.05754",
++  "height": 450,
+   "id": "id186",
+   "index": "a2",
+   "isDeleted": false,
+@@ -2334,8 +2406,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+       0,
+     ],
+     [
+-      "502.78936",
+-      "-374.05754",
++      500,
++      -450,
+     ],
+   ],
+   "roughness": 1,
+@@ -2345,6 +2417,10 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id184",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -2354,9 +2430,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
+   "type": "arrow",
+   "updated": 1,
+   "version": 10,
+-  "width": "502.78936",
+-  "x": "-0.83465",
+-  "y": "-36.58211",
++  "width": 500,
++  "x": 0,
++  "y": 0,
+ }
+ `;
+ 
+@@ -2474,6 +2550,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id185",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -2504,6 +2584,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id184",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -15110,6 +15194,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id58",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -15130,7 +15218,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+       0,
+     ],
+     [
+-      "98.58579",
++      100,
+       0,
+     ],
+   ],
+@@ -15141,6 +15229,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id56",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -15150,8 +15242,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "type": "arrow",
+   "updated": 1,
+   "version": 10,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 100,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -15183,6 +15275,15 @@ History {
+         "removed": Map {
+           "id61" => Delta {
+             "deleted": {
++              "endBinding": {
++                "elementId": "id58",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "isDeleted": false,
+               "points": [
+                 [
+@@ -15194,8 +15295,26 @@ History {
+                   0,
+                 ],
+               ],
++              "startBinding": {
++                "elementId": "id56",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
++                "focus": 0,
++                "gap": 1,
++              },
+             },
+             "inserted": {
++              "endBinding": {
++                "elementId": "id58",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "isDeleted": true,
+               "points": [
+                 [
+@@ -15207,6 +15326,15 @@ History {
+                   0,
+                 ],
+               ],
++              "startBinding": {
++                "elementId": "id56",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
++                "focus": 0,
++                "gap": 1,
++              },
+             },
+           },
+         },
+@@ -15479,6 +15607,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id58",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -15509,6 +15641,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id56",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -15805,6 +15941,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id52",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -15825,7 +15965,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+       0,
+     ],
+     [
+-      "98.58579",
++      100,
+       0,
+     ],
+   ],
+@@ -15836,6 +15976,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id50",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -15845,8 +15989,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "type": "arrow",
+   "updated": 1,
+   "version": 10,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 100,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -16098,6 +16242,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id52",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -16128,6 +16276,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id50",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -16424,6 +16576,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id64",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -16444,7 +16600,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+       0,
+     ],
+     [
+-      "98.58579",
++      100,
+       0,
+     ],
+   ],
+@@ -16455,6 +16611,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id62",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -16464,8 +16624,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "type": "arrow",
+   "updated": 1,
+   "version": 10,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 100,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -16717,6 +16877,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id64",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -16747,6 +16911,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id62",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -17041,6 +17209,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id70",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -17061,7 +17233,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+       0,
+     ],
+     [
+-      "98.58579",
++      100,
+       0,
+     ],
+   ],
+@@ -17072,6 +17244,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id68",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -17081,8 +17257,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "type": "arrow",
+   "updated": 1,
+   "version": 10,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 100,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -17132,6 +17308,15 @@ History {
+         "updated": Map {
+           "id73" => Delta {
+             "deleted": {
++              "endBinding": {
++                "elementId": "id70",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "points": [
+                 [
+                   0,
+@@ -17144,11 +17329,24 @@ History {
+               ],
+               "startBinding": {
+                 "elementId": "id68",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+             },
+             "inserted": {
++              "endBinding": {
++                "elementId": "id70",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
++                "focus": -0,
++                "gap": 1,
++              },
+               "points": [
+                 [
+                   0,
+@@ -17404,6 +17602,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id70",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -17434,6 +17636,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id68",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -17754,6 +17960,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id77",
++    "fixedPoint": [
++      0,
++      "0.50000",
++    ],
+     "focus": -0,
+     "gap": 1,
+   },
+@@ -17774,7 +17984,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+       0,
+     ],
+     [
+-      "98.58579",
++      100,
+       0,
+     ],
+   ],
+@@ -17785,6 +17995,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id75",
++    "fixedPoint": [
++      1,
++      "0.50000",
++    ],
+     "focus": 0,
+     "gap": 1,
+   },
+@@ -17794,8 +18008,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
+   "type": "arrow",
+   "updated": 1,
+   "version": 11,
+-  "width": "98.58579",
+-  "x": "0.70711",
++  "width": 100,
++  "x": 0,
+   "y": 0,
+ }
+ `;
+@@ -17856,6 +18070,10 @@ History {
+             "deleted": {
+               "endBinding": {
+                 "elementId": "id77",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -17871,6 +18089,10 @@ History {
+               ],
+               "startBinding": {
+                 "elementId": "id75",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+@@ -18132,6 +18354,10 @@ History {
+               "endArrowhead": "arrow",
+               "endBinding": {
+                 "elementId": "id77",
++                "fixedPoint": [
++                  0,
++                  "0.50000",
++                ],
+                 "focus": -0,
+                 "gap": 1,
+               },
+@@ -18162,6 +18388,10 @@ History {
+               "startArrowhead": null,
+               "startBinding": {
+                 "elementId": "id75",
++                "fixedPoint": [
++                  1,
++                  "0.50000",
++                ],
+                 "focus": 0,
+                 "gap": 1,
+               },
+diff --git a/kladodraw/tests/__snapshots__/move.test.tsx.snap b/kladodraw/tests/__snapshots__/move.test.tsx.snap
+--- a/kladodraw/tests/__snapshots__/move.test.tsx.snap
++++ b/kladodraw/tests/__snapshots__/move.test.tsx.snap
+@@ -190,13 +190,17 @@ exports[`move element > rectangles with binding arrow 7`] = `
+   "endArrowhead": "arrow",
+   "endBinding": {
+     "elementId": "id1",
++    "fixedPoint": [
++      "-0.03333",
++      "0.43333",
++    ],
+     "focus": "-0.46667",
+     "gap": 10,
+   },
+   "fillStyle": "solid",
+   "frameId": null,
+   "groupIds": [],
+-  "height": "87.29887",
++  "height": 82,
+   "id": "id2",
+   "index": "a2",
+   "isDeleted": false,
+@@ -210,8 +214,8 @@ exports[`move element > rectangles with binding arrow 7`] = `
+       0,
+     ],
+     [
+-      "86.85786",
+-      "87.29887",
++      "81.00000",
++      82,
+     ],
+   ],
+   "roughness": 1,
+@@ -222,6 +226,10 @@ exports[`move element > rectangles with binding arrow 7`] = `
+   "startArrowhead": null,
+   "startBinding": {
+     "elementId": "id0",
++    "fixedPoint": [
++      "1.10000",
++      "0.50000",
++    ],
+     "focus": "-0.60000",
+     "gap": 10,
+   },
+@@ -232,8 +240,8 @@ exports[`move element > rectangles with binding arrow 7`] = `
+   "updated": 1,
+   "version": 11,
+   "versionNonce": 1051383431,
+-  "width": "86.85786",
+-  "x": "107.07107",
+-  "y": "47.07107",
++  "width": "81.00000",
++  "x": "110.00000",
++  "y": 50,
+ }
+ `;
+diff --git a/kladodraw/tests/attachToShapes.test.tsx b/kladodraw/tests/attachToShapes.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/tests/attachToShapes.test.tsx
+@@ -0,0 +1,259 @@
++import React from "react";
++import { pointFrom } from "@kladodraw/math";
++import type { LocalPoint } from "@kladodraw/math";
++import { Kladodraw } from "../index";
++import { actionFlipHorizontal } from "../actions/actionFlip";
++import { actionChangeAttachToShapes } from "../actions/actionProperties";
++import { restoreElements } from "../data/restore";
++import type { KladodrawLinearElement } from "../element/types";
++import { API } from "./helpers/api";
++import { Keyboard, Pointer, UI } from "./helpers/ui";
++import { act, fireEvent, render, screen } from "./test-utils";
++
++const { h } = window;
++const mouse = new Pointer("mouse");
++
++const attach = (value: boolean) =>
++  act(() => h.app.actionManager.executeAction(actionChangeAttachToShapes, "ui", value));
++
++/** Two boxes, 100 wide, with a gap of 200 between them. */
++const twoBoxes = () => {
++  const box = { type: "rectangle", y: 0, width: 100, height: 100 } as const;
++  const left = API.createElement({ ...box, x: 0 });
++  const right = API.createElement({ ...box, x: 300 });
++  API.setElements([left, right]);
++  return [left.id, right.id];
++};
++
++const checkbox = () =>
++  screen.getByText("Attach to shapes").parentElement!.querySelector("button")!;
++const byId = (id: string) => h.elements.find((element) => element.id === id)!;
++
++const drawLine = (type: "line" | "arrow", from = 104, to = 296) => {
++  UI.clickTool(type);
++  mouse.reset();
++  mouse.downAt(from, 50);
++  mouse.moveTo((from + to) / 2, 55);
++  mouse.moveTo(to, 50);
++  mouse.upAt(to, 50);
++  return h.elements[h.elements.length - 1].id;
++};
++
++const line = (id: string) => byId(id) as KladodrawLinearElement;
++
++const ends = (id: string) => {
++  const { x, y, points } = line(id);
++  const [dx, dy] = points[points.length - 1];
++  return [x + points[0][0], y + points[0][1], x + dx, y + dy];
++};
++
++const drag = (id: string, dx: number, dy: number) => {
++  const { x, y } = byId(id);
++  API.setSelectedElements([byId(id)]);
++  mouse.reset();
++  mouse.downAt(x + 50, y + 1);
++  for (let step = 1; step <= 20; step++) {
++    mouse.moveTo(x + 50 + (dx * step) / 20, y + 1 + (dy * step) / 20);
++  }
++  mouse.upAt(x + 50 + dx, y + 1 + dy);
++};
++
++describe("attach to shapes", () => {
++  beforeEach(async () => {
++    localStorage.clear();
++    await render(<Kladodraw handleKeyboardGlobally={true} />);
++    API.setAppState({ height: 1000, width: 1000 });
++  });
++
++  it.each(["line", "arrow"] as const)("is on for a new %s", (type) => {
++    twoBoxes();
++    expect(line(drawLine(type)).endBinding).not.toBeNull();
++    expect(checkbox().getAttribute("aria-checked")).toBe("true");
++  });
++
++  it("attaches a selected line, which then follows both shapes", () => {
++    const [left, right] = twoBoxes();
++    const id = drawLine("line");
++    fireEvent.click(checkbox());
++    expect(line(id).startBinding).toBeNull();
++    fireEvent.click(checkbox());
++    expect(line(id).startBinding?.elementId).toBe(left);
++    expect(line(id).endBinding?.elementId).toBe(right);
++    expect(ends(id)[0]).toBeCloseTo(101, 0);
++    expect(ends(id)[2]).toBeCloseTo(299, 0);
++
++    drag(right, 200, 0);
++    expect(ends(id)[0]).toBeCloseTo(101, 0);
++    expect(ends(id)[2]).toBeCloseTo(499, 0);
++    drag(left, 60, 0);
++    expect(ends(id)[0]).toBeCloseTo(161, 0);
++  });
++
++  it.each(["line", "arrow"] as const)("keeps the ends of a %s where they were attached", (type) => {
++    const [left, right] = twoBoxes();
++    UI.clickTool(type);
++    attach(true);
++    const id = drawLine(type);
++    const [x1, y1, x2, y2] = ends(id);
++
++    // below the left box, where a sliding end would move to another edge
++    drag(right, -340, 300);
++    [x1, y1, x2 - 340, y2 + 300].forEach((value, index) => expect(ends(id)[index]).toBeCloseTo(value, 0));
++    drag(left, 500, 40);
++    [x1 + 500, y1 + 40, x2 - 340, y2 + 300].forEach((value, index) => expect(ends(id)[index]).toBeCloseTo(value, 0));
++  });
++
++  it("keeps the place in proportion when a shape is resized or rotated", () => {
++    const [, right] = twoBoxes();
++    const id = drawLine("line");
++    attach(true);
++    UI.resize(byId(right) as any, "se", [100, 100]);
++    expect(ends(id)[2]).toBeCloseTo(299, -1);
++    expect(ends(id)[3]).toBeCloseTo(100, -1);
++    const { x, y, width, height } = byId(right);
++    UI.rotate(byId(right) as any, [width / 2 + 100, height / 2 + 16]); // a quarter turn
++    expect(ends(id)[2]).toBeCloseTo(x + width / 2, -1);
++    expect(ends(id)[3]).toBeCloseTo(y, -1);
++  });
++
++  it("does not jump after everything was flipped", () => {
++    const [left, right] = twoBoxes();
++    UI.clickTool("line");
++    attach(true);
++    const id = drawLine("line");
++    API.setSelectedElements([byId(left), byId(right), byId(id)]);
++    act(() => h.app.actionManager.executeAction(actionFlipHorizontal));
++    const [x1, y1, x2, y2] = ends(id);
++    drag(right, 0, 200);
++    [x1, y1, x2, y2 + 200].forEach((value, index) => expect(Math.abs(ends(id)[index] - value)).toBeLessThan(2));
++  });
++
++  it("leaves one end alone while the other is moved", () => {
++    twoBoxes();
++    const id = drawLine("line");
++    attach(true);
++    const { startBinding } = line(id);
++    const [x1, y1, x2, y2] = ends(id);
++    mouse.reset();
++    mouse.downAt(x2, y2);
++    for (let step = 1; step <= 10; step++) {
++      mouse.moveTo(x2 - step * 40, y2 + step * 20);
++    }
++    mouse.upAt(x2 - 400, y2 + 200);
++    expect(line(id).endBinding).toBeNull();
++    expect(line(id).startBinding).toEqual(startBinding);
++    expect(ends(id)[0]).toBeCloseTo(x1, 0);
++    expect(ends(id)[1]).toBeCloseTo(y1, 0);
++  });
++
++  it("fixes the ends of an older drawing where they are", () => {
++    const [left, right] = twoBoxes();
++    const id = drawLine("arrow");
++    const old = JSON.parse(JSON.stringify(h.elements));
++    const arrow = old.find((element: any) => element.id === id);
++    delete arrow.startBinding.fixedPoint; // never had one
++    arrow.endBinding.fixedPoint = [0.9, 0.9]; // moved by a version that does not know it
++    const [x1, y1, x2, y2] = ends(id);
++    API.setElements(restoreElements(old, null, { repairBindings: true }));
++    expect(ends(id)).toEqual([x1, y1, x2, y2]);
++    drag(right, 0, 300);
++    drag(left, 0, -50);
++    [x1, y1 - 50, x2, y2 + 300].forEach((value, index) => expect(ends(id)[index]).toBeCloseTo(value, 0));
++  });
++
++  it("keeps the choice for the next line only of the same type", () => {
++    twoBoxes();
++    UI.clickTool("line");
++    attach(true);
++    const id = drawLine("line");
++    expect(line(id).attachToShapes).toBe(true);
++    expect(line(id).startBinding).not.toBeNull();
++    expect(line(id).endBinding).not.toBeNull();
++    UI.clickTool("arrow");
++    attach(false);
++    const arrow = drawLine("arrow");
++    expect(line(arrow).attachToShapes).toBe(false);
++    expect(line(arrow).startBinding).toBeNull();
++    expect(line(arrow).endBinding).toBeNull();
++    expect(line(drawLine("line")).endBinding).not.toBeNull();
++  });
++
++  it("keeps an end exactly in the middle of a side", () => {
++    const [, right] = twoBoxes();
++    const id = drawLine("arrow", 100, 300);
++    for (const dx of [40, -25, 60]) {
++      drag(right, dx, 0);
++    }
++    expect(line(id).endBinding).toMatchObject({ fixedPoint: [0, 0.5] });
++    expect(ends(id)[3]).toBe(50);
++  });
++
++  it("detaches both ends and leaves the shapes clean", () => {
++    const [left, right] = twoBoxes();
++    const id = drawLine("arrow");
++    attach(false);
++    expect(line(id).startBinding).toBeNull();
++    expect(line(id).endBinding).toBeNull();
++    expect(byId(left).boundElements).toEqual([]);
++    expect(byId(right).boundElements).toEqual([]);
++    const before = ends(id);
++    drag(right, 100, 0);
++    expect(ends(id)).toEqual(before);
++  });
++
++  it("can be undone and redone", () => {
++    const [left] = twoBoxes();
++    const id = drawLine("line");
++    attach(false);
++    Keyboard.undo();
++    expect(line(id).startBinding?.elementId).toBe(left);
++    expect(byId(left).boundElements).toEqual([{ id, type: "arrow" }]);
++    Keyboard.redo();
++    expect(line(id).startBinding).toBeNull();
++    expect(line(id).attachToShapes).toBe(false);
++    expect(byId(left).boundElements ?? []).toEqual([]);
++  });
++
++  it.each(["line", "arrow"] as const)("detaches a %s from a deleted shape, and attaches it again on undo", (type) => {
++    const [left, right] = twoBoxes();
++    const id = drawLine(type);
++    attach(true);
++    API.setSelectedElements([byId(right)]);
++    Keyboard.keyPress("Delete");
++    expect(line(id).endBinding).toBeNull();
++    expect(line(id).startBinding?.elementId).toBe(left);
++    Keyboard.undo();
++    expect(line(id).endBinding?.elementId).toBe(right);
++  });
++
++  it("leaves a closed outline alone", () => {
++    twoBoxes();
++    const outline = API.createElement({
++      type: "line",
++      x: 104,
++      y: 50,
++      points: [[0, 0], [90, 0], [90, 90], [0, 0]].map(([x, y]) => pointFrom<LocalPoint>(x, y)),
++    });
++    API.updateScene({ elements: [...h.elements, outline] });
++    API.setSelectedElements([outline]);
++    attach(true);
++    expect(line(outline.id).startBinding).toBeNull();
++    expect(line(outline.id).endBinding).toBeNull();
++  });
++
++  it("survives a save, and drops what an unattached line carries", () => {
++    twoBoxes();
++    const id = drawLine("line");
++    attach(true);
++    const reopen = (elements: typeof h.elements) =>
++      restoreElements(JSON.parse(JSON.stringify(elements)), null, { repairBindings: true })
++        .find((element) => element.id === id) as KladodrawLinearElement;
++    expect(reopen(h.elements)).toMatchObject({
++      attachToShapes: true,
++      startBinding: line(id).startBinding,
++      endBinding: line(id).endBinding,
++    });
++    const old = h.elements.map((element) => ({ ...element, attachToShapes: false }));
++    expect(reopen(old as typeof h.elements).startBinding).toBeNull();
++  });
++});
+diff --git a/kladodraw/tests/binding.test.tsx b/kladodraw/tests/binding.test.tsx
+--- a/kladodraw/tests/binding.test.tsx
++++ b/kladodraw/tests/binding.test.tsx
+@@ -66,6 +66,7 @@ describe("element binding", () => {
+       elementId: rect.id,
+       focus: expect.toBeNonNaNNumber(),
+       gap: expect.toBeNonNaNNumber(),
++      fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+     });
+ 
+     // Move the end point to the overlapping binding position
+@@ -78,11 +79,13 @@ describe("element binding", () => {
+       elementId: rect.id,
+       focus: expect.toBeNonNaNNumber(),
+       gap: expect.toBeNonNaNNumber(),
++      fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+     });
+     expect(arrow.endBinding).toEqual({
+       elementId: rect.id,
+       focus: expect.toBeNonNaNNumber(),
+       gap: expect.toBeNonNaNNumber(),
++      fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+     });
+   });
+ 
+diff --git a/kladodraw/tests/history.test.tsx b/kladodraw/tests/history.test.tsx
+--- a/kladodraw/tests/history.test.tsx
++++ b/kladodraw/tests/history.test.tsx
+@@ -1324,11 +1324,13 @@ describe("history", () => {
+           elementId: rect1.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(arrow.endBinding).toEqual({
+           elementId: rect2.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(rect1.boundElements).toStrictEqual([
+           { id: text.id, type: "text" },
+@@ -1347,11 +1349,13 @@ describe("history", () => {
+           elementId: rect1.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(arrow.endBinding).toEqual({
+           elementId: rect2.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(h.elements).toEqual([
+           expect.objectContaining({
+@@ -1370,11 +1374,13 @@ describe("history", () => {
+           elementId: rect1.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(arrow.endBinding).toEqual({
+           elementId: rect2.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(h.elements).toEqual([
+           expect.objectContaining({
+@@ -1401,11 +1407,13 @@ describe("history", () => {
+           elementId: rect1.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(arrow.endBinding).toEqual({
+           elementId: rect2.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(h.elements).toEqual([
+           expect.objectContaining({
+@@ -1424,11 +1432,13 @@ describe("history", () => {
+           elementId: rect1.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(arrow.endBinding).toEqual({
+           elementId: rect2.id,
+           focus: expect.toBeNonNaNNumber(),
+           gap: expect.toBeNonNaNNumber(),
++          fixedPoint: [expect.toBeNonNaNNumber(), expect.toBeNonNaNNumber()],
+         });
+         expect(h.elements).toEqual([
+           expect.objectContaining({
+diff --git a/kladodraw/tests/linearElementEditor.test.tsx b/kladodraw/tests/linearElementEditor.test.tsx
+--- a/kladodraw/tests/linearElementEditor.test.tsx
++++ b/kladodraw/tests/linearElementEditor.test.tsx
+@@ -806,7 +806,11 @@ describe("Test Linear Elements", () => {
+ 
+     it("in-editor dragging a line point covered by another element", () => {
+       createTwoPointerLinearElement("line");
+-      const line = h.elements[0] as KladodrawLinearElement;
++      // so that the point stays where it is dropped
++      const line = {
++        ...h.elements[0],
++        attachToShapes: false,
++      } as KladodrawLinearElement;
+       API.setElements([
+         line,
+         API.createElement({
+@@ -1238,7 +1242,9 @@ describe("Test Linear Elements", () => {
+       mouse.downAt(rect.x, rect.y);
+       mouse.moveTo(200, 0);
+       mouse.upAt(200, 0);
+-      expect(arrow.width).toBeCloseTo(204, 0);
++      // The end was 10 to the left of a shape that is now twice as wide. It keeps
++      // its place in proportion, and the shape starts at 200.
++      expect(arrow.width).toBeCloseTo(200 - 2 * 10 - -10, 0);
+       expect(rect.x).toBe(200);
+       expect(rect.y).toBe(0);
+       expect(handleBindTextResizeSpy).toHaveBeenCalledWith(
+diff --git a/kladodraw/tests/move.test.tsx b/kladodraw/tests/move.test.tsx
+--- a/kladodraw/tests/move.test.tsx
++++ b/kladodraw/tests/move.test.tsx
+@@ -122,8 +122,8 @@ describe("move element", () => {
+     expect(h.state.selectedElementIds[rectB.id]).toBeTruthy();
+     expect([rectA.x, rectA.y]).toEqual([0, 0]);
+     expect([rectB.x, rectB.y]).toEqual([201, 2]);
+-    expect([[arrow.x, arrow.y]]).toCloselyEqualPoints([[107.07, 47.07]]);
+-    expect([[arrow.width, arrow.height]]).toCloselyEqualPoints([[86.86, 87.3]]);
++    expect([[arrow.x, arrow.y]]).toCloselyEqualPoints([[110, 50]]);
++    expect([[arrow.width, arrow.height]]).toCloselyEqualPoints([[81, 82]]);
+ 
+     h.elements.forEach((element) => expect(element).toMatchSnapshot());
+   });
+diff --git a/kladodraw/tests/resize.test.tsx b/kladodraw/tests/resize.test.tsx
+--- a/kladodraw/tests/resize.test.tsx
++++ b/kladodraw/tests/resize.test.tsx
+@@ -597,18 +597,20 @@ describe("text element", () => {
+     });
+ 
+     expect(boundArrow.endBinding?.elementId).toEqual(text.id);
++    // the end is 2 to the left of the text, and keeps its place in proportion
++    const place = -2 / text.width;
+ 
+     UI.resize(text, "ne", [40, 0]);
+ 
+-    expect(boundArrow.width + boundArrow.endBinding!.gap).toBeCloseTo(30);
++    expect(boundArrow.x + boundArrow.width).toBeCloseTo(
++      text.x + place * text.width,
++    );
+ 
+-    const textWidth = text.width;
+-    const scale = 20 / text.height;
+     UI.resize(text, "nw", [50, 20]);
+ 
+     expect(boundArrow.endBinding?.elementId).toEqual(text.id);
+-    expect(boundArrow.width + boundArrow.endBinding!.gap).toBeCloseTo(
+-      30 + textWidth * scale,
++    expect(boundArrow.x + boundArrow.width).toBeCloseTo(
++      text.x + place * text.width,
+     );
+   });
+ 
+@@ -807,20 +809,17 @@ describe("image element", () => {
+     });
+ 
+     expect(arrow.endBinding?.elementId).toEqual(image.id);
++    // the end is 2 to the left of the image, and keeps its place in proportion
++    const place = -2 / image.width;
+ 
+     UI.resize(image, "ne", [40, 0]);
+ 
+-    expect(arrow.width + arrow.endBinding!.gap).toBeCloseTo(31, 0);
++    expect(arrow.x + arrow.width).toBeCloseTo(image.x + place * image.width);
+ 
+-    const imageWidth = image.width;
+-    const scale = 20 / image.height;
+     UI.resize(image, "nw", [50, 20]);
+ 
+     expect(arrow.endBinding?.elementId).toEqual(image.id);
+-    expect(Math.floor(arrow.width + arrow.endBinding!.gap)).toBeCloseTo(
+-      30 + imageWidth * scale,
+-      0,
+-    );
++    expect(arrow.x + arrow.width).toBeCloseTo(image.x + place * image.width);
+   });
+ });
+ 
+@@ -1024,8 +1023,14 @@ describe("multiple selection", () => {
+ 
+     expect(leftBoundArrow.x).toBeCloseTo(-110);
+     expect(leftBoundArrow.y).toBeCloseTo(50);
+-    expect(leftBoundArrow.width).toBeCloseTo(143, 0);
+-    expect(leftBoundArrow.height).toBeCloseTo(7, 0);
++    // the end was 10 to the left of the rectangle, half way down
++    expect(leftBoundArrow.x + leftBoundArrow.width).toBeCloseTo(
++      rectangle.x - (10 / 100) * rectangle.width,
++    );
++    expect(leftBoundArrow.y + leftBoundArrow.height).toBeCloseTo(
++      rectangle.y + 0.5 * rectangle.height,
++      1,
++    );
+     expect(leftBoundArrow.angle).toEqual(0);
+     expect(leftBoundArrow.startBinding).toBeNull();
+     expect(leftBoundArrow.endBinding?.gap).toBeCloseTo(10);
+diff --git a/kladodraw/tests/rotate.test.tsx b/kladodraw/tests/rotate.test.tsx
+--- a/kladodraw/tests/rotate.test.tsx
++++ b/kladodraw/tests/rotate.test.tsx
+@@ -32,8 +32,12 @@ test("unselected bound arrow updates when rotating its target element", async ()
+   expect(arrow.endBinding?.elementId).toEqual(rectangle.id);
+   expect(arrow.x).toBeCloseTo(-80);
+   expect(arrow.y).toBeCloseTo(50);
+-  expect(arrow.width).toBeCloseTo(116.7, 1);
+-  expect(arrow.height).toBeCloseTo(0);
++  // the end was 110 to the left of the center, and turned by 60 degrees
++  expect(arrow.x + arrow.points[1][0]).toBeCloseTo(100 - 110 * 0.5, 1);
++  expect(arrow.y + arrow.points[1][1]).toBeCloseTo(
++    50 - 110 * Math.sin(Math.PI / 3),
++    1,
++  );
+ });
+ 
+ test("unselected bound arrows update when rotating their target elements", async () => {
+@@ -63,19 +67,37 @@ test("unselected bound arrows update when rotating their target elements", async
+   expect(ellipseArrow.endBinding?.elementId).toEqual(ellipse.id);
+   expect(textArrow.endBinding?.elementId).toEqual(text.id);
+ 
++  /** Where a place next to a shape is after the shape moved and turned. */
++  const follow = (
++    shape: { x: number; y: number; width: number; height: number; angle: number },
++    [x, y]: [number, number],
++  ) => {
++    const half = [shape.width / 2, shape.height / 2];
++    const [dx, dy] = [x - shape.x - half[0], y - shape.y - half[1]];
++    return () => {
++      const [cos, sin] = [Math.cos(shape.angle), Math.sin(shape.angle)];
++      return [
++        shape.x + half[0] + dx * cos - dy * sin,
++        shape.y + half[1] + dx * sin + dy * cos,
++      ];
++    };
++  };
++  const ellipseEnd = follow(ellipse, [40, 80]);
++  const textEnd = follow(text, [260, 260]);
++
+   UI.rotate([ellipse, text], [-82, 23], { shift: true });
+ 
+   expect(ellipseArrow.endBinding?.elementId).toEqual(ellipse.id);
+   expect(ellipseArrow.x).toEqual(0);
+   expect(ellipseArrow.y).toEqual(0);
+   expect(ellipseArrow.points[0]).toEqual([0, 0]);
+-  expect(ellipseArrow.points[1][0]).toBeCloseTo(48.98, 1);
+-  expect(ellipseArrow.points[1][1]).toBeCloseTo(125.79, 1);
++  expect(ellipseArrow.points[1][0]).toBeCloseTo(ellipseEnd()[0], 1);
++  expect(ellipseArrow.points[1][1]).toBeCloseTo(ellipseEnd()[1], 1);
+ 
+   expect(textArrow.endBinding?.elementId).toEqual(text.id);
+   expect(textArrow.x).toEqual(360);
+   expect(textArrow.y).toEqual(300);
+   expect(textArrow.points[0]).toEqual([0, 0]);
+-  expect(textArrow.points[1][0]).toBeCloseTo(-94, 0);
+-  expect(textArrow.points[1][1]).toBeCloseTo(-116.1, 0);
++  expect(textArrow.points[1][0]).toBeCloseTo(textEnd()[0] - 360, 0);
++  expect(textArrow.points[1][1]).toBeCloseTo(textEnd()[1] - 300, 0);
+ });
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -315,6 +315,8 @@ export interface AppState {
+   currentHoveredFontFamily: FontFamilyValues | null;
+   currentItemRoundness: StrokeRoundness;
+   currentItemArrowType: "sharp" | "round" | "elbow";
++  /** Whether new lines and arrows attach. They do when it is not set. */
++  currentItemAttach?: { line?: boolean; arrow?: boolean };
+   viewBackgroundColor: string;
+   scrollX: number;
+   scrollY: number;

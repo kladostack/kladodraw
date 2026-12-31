@@ -315,6 +315,10 @@ export interface AppState {
   currentHoveredFontFamily: FontFamilyValues | null;
   currentItemRoundness: StrokeRoundness;
   currentItemArrowType: "sharp" | "round" | "elbow";
+  /** Whether new icons keep their colors, see `keepsColors`. */
+  currentItemKeepColors?: boolean;
+  /** Whether new lines and arrows attach. They do when it is not set. */
+  currentItemAttach?: { line?: boolean; arrow?: boolean };
   viewBackgroundColor: string;
   scrollX: number;
   scrollY: number;
@@ -530,6 +534,11 @@ export interface KladodrawProps {
     /** excludes the duplicated elements */
     prevElements: readonly KladodrawElement[],
   ) => KladodrawElement[] | void;
+  /**
+   * A click on a tool or on the canvas shows the properties, and shapes, lines,
+   * and images are added by dragging. Text is still added with a click.
+   */
+  addByDragOnly?: boolean;
   renderTopRightUI?: (
     isMobile: boolean,
     appState: UIAppState,

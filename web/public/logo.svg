@@ -1,1 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#2f6f4f"/><path d="M20 14v36M20 34c10-1 18-8 23-19M27 31c7 2 13 9 17 18" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="135 110 730 750">
+  <defs>
+    <linearGradient id="kladoGrad" x1="500" y1="115" x2="500" y2="850" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E7B34" />
+      <stop offset="28%" stop-color="#4A812B" />
+      <stop offset="52%" stop-color="#768526" />
+      <stop offset="78%" stop-color="#9A6B1A" />
+      <stop offset="100%" stop-color="#A85414" />
+    </linearGradient>
+  </defs>
+  <g fill="url(#kladoGrad)">
+    <rect x="376" y="115" width="248" height="88" rx="44" ry="44" />
+    <rect x="279" y="232" width="442" height="88" rx="44" ry="44" />
+    <path d="M 192 349
+             L 808 349
+             L 794 495
+             L 772 495
+             C 766 435, 738 408, 672 408
+             L 328 408
+             C 262 408, 234 435, 228 495
+             L 206 495
+             Z" />
+    <path d="M 452 485
+             A 48 48 0 0 1 548 485
+             L 548 502
+             L 452 502
+             Z" />
+    <path d="M 452 514
+             L 548 514
+             L 548 725
+             L 516 792
+             L 484 792
+             L 452 725
+             Z" />
+    <polygon points="487,802 513,802 500,828" />
+    <path d="M 500 828
+             C 486 828, 466 842, 444 836
+             C 420 829, 398 815, 360 838"
+          fill="none"
+          stroke="url(#kladoGrad)"
+          stroke-width="21"
+          stroke-linecap="round"
+          stroke-linejoin="round" />
+  </g>
+</svg>

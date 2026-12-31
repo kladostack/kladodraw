@@ -88,6 +88,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "ellipse-1",
+    "fixedPoint": [
+      0.04,
+      0.4633333333333333,
+    ],
     "focus": -0.007519379844961235,
     "gap": 11.562288374879595,
   },
@@ -118,6 +122,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id49",
+    "fixedPoint": [
+      1,
+      0.5,
+    ],
     "focus": -0.0813953488372095,
     "gap": 1,
   },
@@ -144,6 +152,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "ellipse-1",
+    "fixedPoint": [
+      -0.01,
+      0.44666666666666666,
+    ],
     "focus": 0.10666666666666667,
     "gap": 3.8343264684446097,
   },
@@ -174,6 +186,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing s
   "startArrowhead": null,
   "startBinding": {
     "elementId": "diamond-1",
+    "fixedPoint": [
+      0.9357142857142857,
+      0.5,
+    ],
     "focus": 0,
     "gap": 4.545343408287929,
   },
@@ -334,6 +350,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing t
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "text-2",
+    "fixedPoint": [
+      -2.05,
+      0.5,
+    ],
     "focus": 0,
     "gap": 14,
   },
@@ -364,6 +384,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to existing t
   "startArrowhead": null,
   "startBinding": {
     "elementId": "text-1",
+    "fixedPoint": [
+      1,
+      0.5,
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -436,6 +460,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to shapes whe
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id42",
+    "fixedPoint": [
+      0,
+      0.5,
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -466,6 +494,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to shapes whe
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id41",
+    "fixedPoint": [
+      1,
+      0.5,
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -612,6 +644,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to text when 
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id46",
+    "fixedPoint": [
+      0,
+      0.5,
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -642,6 +678,10 @@ exports[`Test Transform > Test arrow bindings > should bind arrows to text when 
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id45",
+    "fixedPoint": [
+      1,
+      0.5,
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -1474,6 +1514,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "Alice",
+    "fixedPoint": [
+      -0.07542628418945944,
+      0.5,
+    ],
     "focus": -0,
     "gap": 5.299874999999986,
   },
@@ -1506,6 +1550,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
   "startArrowhead": null,
   "startBinding": {
     "elementId": "Bob",
+    "fixedPoint": [
+      1.000004978564514,
+      0.5,
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -1537,6 +1585,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "B",
+    "fixedPoint": [
+      0.46387050630528887,
+      0.48466257668711654,
+    ],
     "focus": 0,
     "gap": 14,
   },
@@ -1565,6 +1617,10 @@ exports[`Test Transform > should transform the elements correctly when linear el
   "startArrowhead": null,
   "startBinding": {
     "elementId": "Bob",
+    "fixedPoint": [
+      0.39381496335223337,
+      1,
+    ],
     "focus": 0,
     "gap": 1,
   },

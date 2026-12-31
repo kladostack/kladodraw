@@ -53,6 +53,8 @@ type ToolButtonProps =
       checked: boolean;
       onChange?(data: { pointerType: PointerType | null }): void;
       onPointerDown?(data: { pointerType: PointerType }): void;
+      /** Makes the button draggable. */
+      onDragStart?(event: React.DragEvent): void;
     });
 
 export const ToolButton = React.forwardRef(
@@ -166,6 +168,8 @@ export const ToolButton = React.forwardRef(
       <label
         className={clsx("ToolIcon", className)}
         title={props.title}
+        draggable={props.onDragStart ? true : undefined}
+        onDragStart={props.onDragStart}
         onPointerDown={(event) => {
           lastPointerTypeRef.current = event.pointerType || null;
           props.onPointerDown?.({ pointerType: event.pointerType || null });

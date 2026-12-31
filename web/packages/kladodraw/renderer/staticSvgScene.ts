@@ -1,3 +1,4 @@
+import { keepsColors } from "../element/typeChecks";
 import type { Drawable } from "roughjs/bin/core";
 import type { RoughSVG } from "roughjs/bin/svg";
 import {
@@ -458,7 +459,7 @@ const renderElementToSvg = (
         // in dark theme, revert the image color filter
         if (
           renderConfig.exportWithDarkMode &&
-          fileData.mimeType !== MIME_TYPES.svg
+          (keepsColors(element) || fileData.mimeType !== MIME_TYPES.svg)
         ) {
           use.setAttribute("filter", IMAGE_INVERT_FILTER);
         }

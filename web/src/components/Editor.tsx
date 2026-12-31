@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Kladodraw, MainMenu, useHandleLibrary } from "@kladodraw/kladodraw";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DragEvent } from "react";
+import { DefaultSidebar, Kladodraw, MainMenu, useHandleLibrary } from "@kladodraw/kladodraw";
 import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
 import type { Theme } from "../api";
@@ -7,6 +8,10 @@ import { Autosave } from "../autosave";
 import type { SaveStatus } from "../autosave";
 import { fingerprintOf, serializeDrawing } from "../drawing";
 import type { parseDrawing, Scene } from "../drawing";
+import type { Icon } from "../icons/icon-set";
+import { SideBar } from "./SideBar";
+import { CustomIcons } from "../icons/CustomIcons";
+import { ICON_TYPE, placeIcon } from "../icons/place";
 
 export interface OpenDrawing {
   /** Changes when another file is opened, and stays when this one is renamed. */
@@ -35,6 +40,8 @@ const STATUS_LABELS: Record<SaveStatus["kind"], string> = {
 const UI_OPTIONS = {
   // Files are opened and saved by this app, not by the engine.
   canvasActions: { loadScene: false, saveToActiveFile: false },
+  // From this width on, an open panel moves the toolbar aside.
+  dockedSidebarBreakpoint: 1000,
 };
 
 const libraryAdapter = {
@@ -60,6 +67,7 @@ export const Editor = (props: Props) => {
   const { drawing, title, theme, autosaveRef, onMenu } = props;
   const [editor, setEditor] = useState<KladodrawImperativeAPI | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
+  const draggedIcon = useRef<Icon | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const shownTheme = useRef(theme);
@@ -129,6 +137,26 @@ export const Editor = (props: Props) => {
     [onMenu],
   );
 
+  const onDragIcon = useCallback((icon: Icon) => {
+    draggedIcon.current = icon;
+  }, []);
+
+  /** Icons are handled here. Everything else that is dropped goes to the engine. */
+  const onDrop = (event: DragEvent) => {
+    if (!event.dataTransfer.types.includes(ICON_TYPE)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const icon = draggedIcon.current;
+    draggedIcon.current = null;
+    if (editor && icon && event.target instanceof HTMLCanvasElement) {
+      // so that the keyboard works on the new icon and not on the list
+      event.currentTarget.querySelector<HTMLElement>(".kladodraw")?.focus();
+      placeIcon(editor, icon, event).catch(() => editor.setToast({ message: "The icon could not be added." }));
+    }
+  };
+
   const problem = status.kind === "failed" || status.kind === "conflict" ? status : null;
 
   return (
@@ -155,25 +183,31 @@ export const Editor = (props: Props) => {
           </button>
         </div>
       )}
-      <div className="canvas">
-        <Kladodraw
-          {...callbacks}
-          kladodrawAPI={setEditor}
-          name={title}
-          UIOptions={UI_OPTIONS}
-          validateEmbeddable={false}
-          aiEnabled={false}
-          handleKeyboardGlobally
-          autoFocus
-        >
-          {menu}
-        </Kladodraw>
-        <button type="button" className="title" title="Show all drawings" onClick={() => onMenu("drawings")}>
-          <strong>{title}</strong>
-          <span className="status" data-status={status.kind} role="status">
-            {STATUS_LABELS[status.kind]}
-          </span>
-        </button>
+      <div className="workspace">
+        <div className="canvas" onDropCapture={onDrop}>
+          <Kladodraw
+            {...callbacks}
+            kladodrawAPI={setEditor}
+            name={title}
+            UIOptions={UI_OPTIONS}
+            validateEmbeddable={false}
+            aiEnabled={false}
+            addByDragOnly
+            handleKeyboardGlobally
+            autoFocus
+          >
+            {menu}
+            <DefaultSidebar docked showTitle />
+            {editor && <CustomIcons editor={editor} onDrag={onDragIcon} />}
+          </Kladodraw>
+          <button type="button" className="title" title="Show all drawings" onClick={() => onMenu("drawings")}>
+            <strong>{title}</strong>
+            <span className="status" data-status={status.kind} role="status">
+              {STATUS_LABELS[status.kind]}
+            </span>
+          </button>
+        </div>
+        {editor && <SideBar editor={editor} />}
       </div>
     </div>
   );

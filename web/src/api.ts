@@ -80,6 +80,10 @@ export const api = {
     revisionOf(await request("PUT", drawingPath(name), { body: content, headers: { "If-Match": base } })),
   rename: (from: string, to: string) => request("POST", `${drawingPath(from)}/rename`, { body: JSON.stringify({ name: to }) }),
   library: () => json<unknown>("GET", "/api/library"),
+  iconSets: () => json<string[]>("GET", "/api/icons"),
+  iconSet: (id: string) => json<unknown>("GET", `/api/icons/${id}`),
+  saveIconSet: (id: string, value: unknown) => request("PUT", `/api/icons/${id}`, { body: JSON.stringify(value) }),
+  deleteIconSet: (id: string) => request("DELETE", `/api/icons/${id}`),
   saveLibrary: (value: unknown) => request("PUT", "/api/library", { body: JSON.stringify(value) }),
 };
 

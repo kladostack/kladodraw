@@ -1,8 +1,12 @@
 import { defineConfig } from "vitest/config";
 import { alias } from "./aliases";
 
-// These tests unpack whole fonts. Next to the others they run into timeouts.
-const FONT_TESTS = "packages/kladodraw/tests/scene/export.test.ts";
+// These tests unpack whole fonts or sort 20,000 items. Next to the others they
+// run into timeouts.
+const HEAVY_TESTS = [
+  "packages/kladodraw/tests/scene/export.test.ts",
+  "packages/kladodraw/tests/fractionalIndex.test.ts",
+];
 
 const project = (name: string, include: string[], groupOrder: number, exclude: string[] = []) => ({
   extends: true as const,
@@ -21,8 +25,8 @@ export default defineConfig({
     maxWorkers: "40%",
     projects: [
       project("app", ["src/**/*.test.{ts,tsx}"], 0),
-      project("engine", ["packages/**/*.test.{ts,tsx}"], 0, [FONT_TESTS]),
-      project("engine-fonts", [FONT_TESTS], 1),
+      project("engine", ["packages/**/*.test.{ts,tsx}"], 0, HEAVY_TESTS),
+      project("engine-heavy", HEAVY_TESTS, 1),
     ],
   },
 });

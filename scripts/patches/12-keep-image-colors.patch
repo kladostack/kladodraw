@@ -1,0 +1,223 @@
+diff --git a/kladodraw/actions/actionProperties.tsx b/kladodraw/actions/actionProperties.tsx
+--- a/kladodraw/actions/actionProperties.tsx
++++ b/kladodraw/actions/actionProperties.tsx
+@@ -1,3 +1,4 @@
++import { isImageElement, keepsColors } from "../element/typeChecks";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import type { AppClassProperties, AppState, Primitive } from "../types";
+ import type { CaptureUpdateActionType } from "../store";
+@@ -1833,3 +1834,38 @@ export const actionChangeAttachToShapes = register({
+     );
+   },
+ });
++
++export const actionChangeKeepColors = register({
++  name: "changeKeepColors",
++  label: "labels.keepColors",
++  trackEvent: false,
++  perform: (elements, appState, value: boolean) => ({
++    elements: changeProperty(elements, appState, (element) =>
++      isImageElement(element)
++        ? newElementWith(element, {
++            customData: { ...element.customData, keepColors: value },
++          })
++        : element,
++    ),
++    appState: { ...appState, currentItemKeepColors: value },
++    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
++  }),
++  PanelComponent: ({ elements, appState, updateData }) => {
++    const images = getSelectedElements(elements, appState).filter((element) =>
++      isImageElement(element),
++    );
++    return (
++      <CheckboxItem
++        className="attach-to-shapes"
++        checked={
++          images.length
++            ? images.every(keepsColors)
++            : !!appState.currentItemKeepColors
++        }
++        onChange={(checked) => updateData(checked)}
++      >
++        {t("labels.keepColors")}
++      </CheckboxItem>
++    );
++  },
++});
+diff --git a/kladodraw/actions/types.ts b/kladodraw/actions/types.ts
+--- a/kladodraw/actions/types.ts
++++ b/kladodraw/actions/types.ts
+@@ -68,6 +68,7 @@ export type ActionName =
+   | "changeArrowhead"
+   | "changeArrowType"
+   | "changeAttachToShapes"
++  | "changeKeepColors"
+   | "changeOpacity"
+   | "changeFontSize"
+   | "toggleCanvasMenu"
+diff --git a/kladodraw/appState.ts b/kladodraw/appState.ts
+--- a/kladodraw/appState.ts
++++ b/kladodraw/appState.ts
+@@ -153,6 +153,7 @@ const APP_STATE_STORAGE_CONF = (<
+     export: false,
+     server: false,
+   },
++  currentItemKeepColors: { browser: true, export: false, server: false },
+   currentItemAttach: { browser: true, export: false, server: false },
+   currentItemArrowType: {
+     browser: true,
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -1,3 +1,4 @@
++import { isInitializedImageElement } from "../element/typeChecks";
+ import { useState } from "react";
+ import type { ActionManager } from "../actions/manager";
+ import type {
+@@ -48,7 +49,7 @@ import {
+ } from "./icons";
+ import { KEYS } from "../keys";
+ import { CLASSES, MIME_TYPES } from "../constants";
+-import { isDraggableTool } from "../scene/comparisons";
++import { isDraggableTool, isIconTool } from "../scene/comparisons";
+ import { alignActionsPredicate } from "../actions/actionAlign";
+ 
+ export const canChangeStrokeColor = (
+@@ -196,6 +197,13 @@ export const SelectedShapeActions = ({
+         <>{renderAction("changeArrowhead")}</>
+       )}
+ 
++      {(isIconTool(appState.activeTool) ||
++        targetElements.some(
++          (element) =>
++            isInitializedImageElement(element) &&
++            app.files[element.fileId]?.mimeType === MIME_TYPES.svg,
++        )) && <>{renderAction("changeKeepColors")}</>}
++
+       {renderAction("changeOpacity")}
+ 
+       <fieldset>
+diff --git a/kladodraw/element/typeChecks.ts b/kladodraw/element/typeChecks.ts
+--- a/kladodraw/element/typeChecks.ts
++++ b/kladodraw/element/typeChecks.ts
+@@ -340,3 +340,10 @@ export const isBounds = (box: unknown): box is Bounds =>
+   typeof box[1] === "number" &&
+   typeof box[2] === "number" &&
+   typeof box[3] === "number";
++
++/**
++ * Whether an SVG image keeps its colors in the dark theme. It is saved in
++ * `customData`, which every version of the file format keeps.
++ */
++export const keepsColors = (element: KladodrawElement) =>
++  element.type === "image" && element.customData?.keepColors === true;
+diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
+--- a/kladodraw/locales/en.json
++++ b/kladodraw/locales/en.json
+@@ -52,6 +52,7 @@
+     "more_options": "More options",
+     "arrowtypes": "Arrow type",
+     "attachToShapes": "Attach to shapes",
++    "keepColors": "Keep colors in dark mode",
+     "arrowtype_sharp": "Sharp arrow",
+     "arrowtype_round": "Curved arrow",
+     "arrowtype_elbowed": "Elbow arrow",
+diff --git a/kladodraw/renderer/renderElement.ts b/kladodraw/renderer/renderElement.ts
+--- a/kladodraw/renderer/renderElement.ts
++++ b/kladodraw/renderer/renderElement.ts
+@@ -1,3 +1,4 @@
++import { keepsColors } from "../element/typeChecks";
+ import type {
+   KladodrawElement,
+   KladodrawTextElement,
+@@ -90,7 +91,8 @@ const shouldResetImageFilter = (
+     appState.theme === THEME.DARK &&
+     isInitializedImageElement(element) &&
+     !isPendingImageElement(element, renderConfig) &&
+-    renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg
++    (keepsColors(element) ||
++      renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg)
+   );
+ };
+ 
+diff --git a/kladodraw/renderer/staticSvgScene.ts b/kladodraw/renderer/staticSvgScene.ts
+--- a/kladodraw/renderer/staticSvgScene.ts
++++ b/kladodraw/renderer/staticSvgScene.ts
+@@ -1,3 +1,4 @@
++import { keepsColors } from "../element/typeChecks";
+ import type { Drawable } from "roughjs/bin/core";
+ import type { RoughSVG } from "roughjs/bin/svg";
+ import {
+@@ -458,7 +459,7 @@ const renderElementToSvg = (
+         // in dark theme, revert the image color filter
+         if (
+           renderConfig.exportWithDarkMode &&
+-          fileData.mimeType !== MIME_TYPES.svg
++          (keepsColors(element) || fileData.mimeType !== MIME_TYPES.svg)
+         ) {
+           use.setAttribute("filter", IMAGE_INVERT_FILTER);
+         }
+diff --git a/kladodraw/scene/comparisons.ts b/kladodraw/scene/comparisons.ts
+--- a/kladodraw/scene/comparisons.ts
++++ b/kladodraw/scene/comparisons.ts
+@@ -46,6 +46,12 @@ export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";
+ 
+ export const canHaveArrowheads = (type: ElementOrToolType) => type === "arrow";
+ 
++/** The host app shows the properties of an icon with this tool. */
++export const isIconTool = (tool: {
++  type: string;
++  customType: string | null;
++}) => tool.type === "custom" && tool.customType === "icon";
++
+ const DRAGGABLE_TOOLS = [
+   "rectangle",
+   "diamond",
+diff --git a/kladodraw/tests/keepColors.test.tsx b/kladodraw/tests/keepColors.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/tests/keepColors.test.tsx
+@@ -0,0 +1,30 @@
++import React from "react";
++import { CaptureUpdateAction, Kladodraw } from "../index";
++import { actionChangeKeepColors } from "../actions/actionProperties";
++import { restoreElements } from "../data/restore";
++import { keepsColors } from "../element/typeChecks";
++import { API } from "./helpers/api";
++import { Keyboard } from "./helpers/ui";
++import { act, render } from "./test-utils";
++
++const { h } = window;
++
++describe("keeping the colors of an SVG image", () => {
++  beforeEach(async () => {
++    await render(<Kladodraw handleKeyboardGlobally={true} />);
++  });
++
++  it("is off, and survives a save when chosen, as one step to undo", () => {
++    const image = { ...API.createElement({ type: "image", x: 0, y: 0, width: 80, height: 80 }), customData: { other: 1 } };
++    API.updateScene({ elements: [image], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
++    API.setSelectedElements([image]);
++    expect(keepsColors(h.elements[0])).toBe(false);
++    act(() => h.app.actionManager.executeAction(actionChangeKeepColors, "ui", true));
++    expect(keepsColors(h.elements[0])).toBe(true);
++    expect(h.elements[0].customData).toEqual({ other: 1, keepColors: true });
++    expect(keepsColors(restoreElements(h.elements, null)[0])).toBe(true);
++    Keyboard.undo();
++    expect(h.elements[0].isDeleted).toBe(false);
++    expect(keepsColors(h.elements[0])).toBe(false);
++  });
++});
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -315,6 +315,8 @@ export interface AppState {
+   currentHoveredFontFamily: FontFamilyValues | null;
+   currentItemRoundness: StrokeRoundness;
+   currentItemArrowType: "sharp" | "round" | "elbow";
++  /** Whether new icons keep their colors, see `keepsColors`. */
++  currentItemKeepColors?: boolean;
+   /** Whether new lines and arrows attach. They do when it is not set. */
+   currentItemAttach?: { line?: boolean; arrow?: boolean };
+   viewBackgroundColor: string;
