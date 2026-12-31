@@ -24,3 +24,21 @@ export const createUnder = async (title: string, content: string) => {
     }
   }
 };
+
+/** How sync tools name the second file when both sides changed a drawing. */
+const COPY_NAMES: readonly { ending: RegExp; isCertain: boolean }[] = [
+  { ending: / \([^()]*conflicted copy[^()]*\)$/i, isCertain: true },
+  { ending: / \([^()]*case conflict[^()]*\)$/i, isCertain: true },
+  { ending: /_conflict-\d{8}-\d{6}$/, isCertain: true },
+  { ending: /\.sync-conflict-\d{8}-\d{6}(-[A-Z0-9]+)?$/, isCertain: true },
+  // People use these names too.
+  { ending: / \(\d+\)$/, isCertain: false },
+  { ending: /-(?=[A-Z0-9-]*[A-Z])[A-Z0-9]{3,}(-[A-Z0-9]+)*$/, isCertain: false },
+];
+
+/** Files that look like a second version of this drawing. */
+export const copiesOf = (name: string, names: readonly string[]) =>
+  names.flatMap((candidate) => {
+    const kind = COPY_NAMES.find(({ ending }) => titleOf(candidate).replace(ending, "") === titleOf(name));
+    return candidate !== name && kind ? [{ name: candidate, isCertain: kind.isCertain }] : [];
+  });

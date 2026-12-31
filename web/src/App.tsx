@@ -3,6 +3,7 @@ import { api, ApiError } from "./api";
 import type { AppState, Theme } from "./api";
 import type { Autosave } from "./autosave";
 import { AboutDialog } from "./components/AboutDialog";
+import { BackupsDialog } from "./components/BackupsDialog";
 import { DrawingsDialog } from "./components/DrawingsDialog";
 import { Editor } from "./components/Editor";
 import type { MenuAction, OpenDrawing } from "./components/Editor";
@@ -15,7 +16,7 @@ import type { Scene } from "./drawing";
 import { createUnder, nameOf, titleFromFile, titleOf } from "./names";
 
 type Dialog =
-  | { kind: "folder" | "drawings" | "about" }
+  | { kind: "folder" | "drawings" | "link" | "backups" | "about" }
   | { kind: "rename"; name: string }
   | { kind: "message"; title: string; text: string };
 
@@ -64,7 +65,7 @@ export const App = () => {
     async (name: string) => {
       const { content, revision } = await api.read(name);
       const parsed = parseDrawing(content);
-      show({ id: nextId++, name, revision, parsed });
+      show({ id: nextId++, name, revision, content, parsed });
       setDialog(null);
       await api.updateSettings({ lastDrawing: name });
     },
@@ -141,6 +142,8 @@ export const App = () => {
     (action: MenuAction) => {
       const actions: Record<MenuAction, () => void> = {
         drawings: () => setDialog({ kind: "drawings" }),
+        link: () => setDialog({ kind: "link" }),
+        backups: () => setDialog({ kind: "backups" }),
         about: () => setDialog({ kind: "about" }),
         rename: () => setDialog({ kind: "rename", name: drawingRef.current!.name }),
         new: () => void createFrom("Untitled", EMPTY_DRAWING).catch(report),
@@ -215,6 +218,13 @@ export const App = () => {
     }
   };
 
+  const restore = async (content: string) => {
+    if (!(await autosave.current?.restore(content))) {
+      throw new Error("The backup could not be restored. Solve the problem with the open drawing first.");
+    }
+    setDialog(null);
+  };
+
   if (fatal) {
     return <Modal title="Kladodraw">{<p role="alert">{fatal}</p>}</Modal>;
   }
@@ -236,7 +246,9 @@ export const App = () => {
           onMenu={onMenu}
           onSceneFile={(file) => void importFile(file).catch(report)}
           onKeepCopy={() => void keepCopy().catch(report)}
-          onDiscard={() => void load(drawing.name).catch(report)}
+          onError={report}
+          isLinkOpen={dialog?.kind === "link"}
+          onCloseLink={() => setDialog(null)}
         />
       )}
       {dialog?.kind === "folder" && (
@@ -263,6 +275,15 @@ export const App = () => {
       )}
       {dialog?.kind === "rename" && (
         <RenameDialog name={dialog.name} onRename={(title) => rename(dialog.name, title)} onClose={close} />
+      )}
+      {dialog?.kind === "backups" && drawing && (
+        <BackupsDialog
+          name={drawing.name}
+          title={titleOf(drawing.name)}
+          onCopy={(content) => createFrom(`${titleOf(drawing.name)} backup`, content)}
+          onRestore={restore}
+          onClose={close}
+        />
       )}
       {dialog?.kind === "about" && <AboutDialog onClose={close} />}
       {dialog?.kind === "message" && (

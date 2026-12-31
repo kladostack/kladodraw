@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { getDefaultAppState } from "@kladodraw/kladodraw/appState";
 import { restore } from "@kladodraw/kladodraw";
-import { EMPTY_DRAWING, importDrawing, parseDrawing, serializeDrawing, UnreadableDrawing } from "./drawing";
+import { EMPTY_DRAWING, importDrawing, parseDrawing, serializeDrawing } from "./drawing";
+import { UnreadableDrawing } from "./unreadable";
 import type { Scene } from "./drawing";
 import { ORIGINAL_EXTENSIONS, toCurrentName } from "./compat/original-format";
 

@@ -104,7 +104,12 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/drawings", s.withStore(listDrawings))
 	api.HandleFunc("GET /api/drawings/{name}", s.withStore(readDrawing))
 	api.HandleFunc("PUT /api/drawings/{name}", s.withStore(saveDrawing))
-	api.HandleFunc("POST /api/drawings/{name}/rename", s.withStore(renameDrawing))
+	api.HandleFunc("DELETE /api/drawings/{name}", s.withStore(deleteDrawing))
+	api.HandleFunc("GET /api/drawings/{name}/revision", s.withStore(readRevision))
+	api.HandleFunc("POST /api/drawings/{name}/rename", s.withStore(s.renameDrawing))
+	api.HandleFunc("GET /api/drawings/{name}/backups", s.withStore(s.listBackups))
+	api.HandleFunc("GET /api/drawings/{name}/backups/{id}", s.withStore(s.getBackup))
+	api.HandleFunc("POST /api/drawings/{name}/backups", s.withStore(s.saveBackup))
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.requireToken(api))
@@ -297,6 +302,17 @@ func readDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// readRevision tells whether a drawing changed, without sending it.
+func readRevision(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+	revision, err := drawings.Revision(r.Context(), r.PathValue("name"))
+	if err != nil {
+		failWith(w, err)
+		return
+	}
+	w.Header().Set("ETag", quote(revision))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // saveDrawing creates a drawing with "If-None-Match: *", and replaces the version
 // named in "If-Match" otherwise. One of them is required.
 func saveDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
@@ -325,12 +341,29 @@ func saveDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func renameDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+func (s *Server) renameDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
 	var request struct{ Name string }
 	if !decode(w, r, &request) {
 		return
 	}
 	if err := drawings.Rename(r.Context(), r.PathValue("name"), request.Name); err != nil {
+		failWith(w, err)
+		return
+	}
+	// The drawing has its new name already, so this cannot undo the rename.
+	folder, _ := s.current()
+	_ = s.config.MoveBackups(folder, r.PathValue("name"), request.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteDrawing removes the version named in "If-Match", and no other.
+func deleteDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+	base := store.Revision(strings.Trim(r.Header.Get("If-Match"), `"`))
+	if base == "" {
+		fail(w, http.StatusPreconditionRequired, "revision", "The request does not say which version it removes.")
+		return
+	}
+	if err := drawings.Delete(r.Context(), r.PathValue("name"), base); err != nil {
 		failWith(w, err)
 		return
 	}

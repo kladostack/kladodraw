@@ -1,3 +1,4 @@
+import { isAutoCurve } from "../element/autoCurve";
 import { isInitializedImageElement } from "../element/typeChecks";
 import { useState } from "react";
 import type { ActionManager } from "../actions/manager";
@@ -127,7 +128,8 @@ export const SelectedShapeActions = ({
     !appState.editingLinearElement &&
     targetElements.length === 1 &&
     isLinearElement(targetElements[0]) &&
-    !isElbowArrow(targetElements[0]);
+    !isElbowArrow(targetElements[0]) &&
+    !isAutoCurve(targetElements[0]);
 
   const showCropEditorAction =
     !appState.croppingElementId &&
@@ -176,7 +178,10 @@ export const SelectedShapeActions = ({
 
       {(isLinearElementType(appState.activeTool.type) ||
         targetElements.some(isLinearElement)) && (
-        <>{renderAction("changeAttachToShapes")}</>
+        <>
+          {renderAction("changeAttachToShapes")}
+          {renderAction("changeAutoCurve")}
+        </>
       )}
 
       {(appState.activeTool.type === "text" ||

@@ -73,6 +73,9 @@ func TestEveryAPICallNeedsTheToken(t *testing.T) {
 		{"GET", "/api/state"}, {"PATCH", "/api/settings"}, {"GET", "/api/folders"}, {"PUT", "/api/folder"},
 		{"GET", "/api/library"}, {"PUT", "/api/library"}, {"GET", "/api/drawings"}, {"GET", "/api/drawings/a.kladodraw"},
 		{"PUT", "/api/drawings/a.kladodraw"}, {"POST", "/api/drawings/a.kladodraw/rename"}, {"GET", "/api/unknown"},
+		{"DELETE", "/api/drawings/a.kladodraw"}, {"GET", "/api/drawings/a.kladodraw/revision"},
+		{"GET", "/api/drawings/a.kladodraw/backups"}, {"GET", "/api/drawings/a.kladodraw/backups/a"},
+		{"POST", "/api/drawings/a.kladodraw/backups"},
 		{"GET", "/api/icons"}, {"GET", "/api/icons/a"}, {"PUT", "/api/icons/a"}, {"DELETE", "/api/icons/a"},
 	}
 	for _, call := range calls {
@@ -227,4 +230,30 @@ func TestIconSetsStayInTheirFolder(t *testing.T) {
 			a.want(a.do(method, "/api/icons/"+id, `{}`), 400)
 		}
 	}
+}
+
+func TestBackupsOverTheAPI(t *testing.T) {
+	a := start(t)
+	a.choose()
+	const drawing = "/api/drawings/a.kladodraw"
+	etag := a.want(a.do("PUT", drawing, "{}", "If-None-Match", "*"), 204).Header().Get("ETag")
+	if got := a.want(a.do("GET", drawing+"/revision", ""), 204).Header().Get("ETag"); got != etag {
+		t.Fatalf("revision %s, want %s", got, etag)
+	}
+	a.want(a.do("POST", drawing+"/backups?reason=conflict", `{"half`), 400)
+	a.want(a.do("POST", drawing+"/backups?reason=unknown", `{}`), 400)
+	a.want(a.do("POST", drawing+"/backups?reason=conflict", `{"a":1}`), 204)
+	a.want(a.do("POST", drawing+"/rename", `{"name":"b.kladodraw"}`), 204)
+
+	const renamed = "/api/drawings/b.kladodraw"
+	var backups []config.Backup
+	if err := json.Unmarshal(a.want(a.do("GET", renamed+"/backups", ""), 200).Body.Bytes(), &backups); err != nil || len(backups) != 1 {
+		t.Fatal(backups, err)
+	}
+	if body := a.want(a.do("GET", renamed+"/backups/"+backups[0].ID, ""), 200).Body.String(); body != `{"a":1}` {
+		t.Fatal(body)
+	}
+	a.want(a.do("DELETE", renamed, ""), 428)
+	a.want(a.do("DELETE", renamed, "", "If-Match", `"other"`), 409)
+	a.want(a.do("DELETE", renamed, "", "If-Match", etag), 204)
 }

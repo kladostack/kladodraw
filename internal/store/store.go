@@ -36,4 +36,6 @@ type Store interface {
 	// drawing is no longer that version.
 	Write(ctx context.Context, name string, data []byte, base Revision) (Revision, error)
 	Rename(ctx context.Context, from, to string) error
+	// Delete removes the version base, or returns ErrChanged.
+	Delete(ctx context.Context, name string, base Revision) error
 }

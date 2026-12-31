@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,7 +27,24 @@ const maxNameBytes = 200
 type Store struct {
 	root *os.Root
 	mu   sync.Mutex // keeps the version check and the write together
+
+	knownMu sync.Mutex
+	known   knownRevision
 }
+
+// knownRevision saves reading a large file again when it did not change.
+type knownRevision struct {
+	name     string
+	info     fs.FileInfo
+	revision store.Revision
+}
+
+const (
+	// settled is the age from which a change always shows in the file time. Some
+	// file systems only store every second one.
+	settled  = 3 * time.Second
+	lockWait = 5 * time.Second
+)
 
 var _ store.Store = (*Store)(nil)
 
@@ -74,16 +92,56 @@ func (s *Store) Read(_ context.Context, name string) ([]byte, store.Revision, er
 }
 
 func (s *Store) Revision(ctx context.Context, name string) (store.Revision, error) {
+	info, err := s.stat(name)
+	if err != nil {
+		return "", err
+	}
+	s.knownMu.Lock()
+	known := s.known
+	s.knownMu.Unlock()
+	if known.name == name && known.info.Size() == info.Size() &&
+		known.info.ModTime().Equal(info.ModTime()) && os.SameFile(known.info, info) {
+		return known.revision, nil
+	}
 	_, revision, err := s.Read(ctx, name)
+	if err == nil && time.Since(info.ModTime()) > settled {
+		s.knownMu.Lock()
+		s.known = knownRevision{name, info, revision}
+		s.knownMu.Unlock()
+	}
 	return revision, err
+}
+
+// lock keeps other running copies of the app out between the version check and
+// the write. A folder that cannot be locked is used without it.
+func (s *Store) lock() (release func(), err error) {
+	s.mu.Lock()
+	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		unlock, busy := tryLock(s.root)
+		if !busy {
+			return func() {
+				if unlock != nil {
+					unlock()
+				}
+				s.mu.Unlock()
+			}, nil
+		}
+		if time.Since(start) > lockWait {
+			s.mu.Unlock()
+			return nil, errors.New("the folder is locked by another copy of the app")
+		}
+	}
 }
 
 func (s *Store) Create(_ context.Context, name string, data []byte) (store.Revision, error) {
 	if !validNewName(name) {
 		return "", store.ErrInvalidName
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	release, err := s.lock()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	if err := atomicfile.Create(s.root, name, data, 0o644); err != nil {
 		return "", translate(err)
 	}
@@ -91,8 +149,11 @@ func (s *Store) Create(_ context.Context, name string, data []byte) (store.Revis
 }
 
 func (s *Store) Write(_ context.Context, name string, data []byte, base store.Revision) (store.Revision, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	release, err := s.lock()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	current, perm, err := s.read(name)
 	if err != nil {
 		return "", err
@@ -118,22 +179,50 @@ func (s *Store) Rename(_ context.Context, from, to string) error {
 	if !validNewName(to) {
 		return store.ErrInvalidName
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	release, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer release()
 	return translate(atomicfile.Rename(s.root, from, to))
 }
 
-func (s *Store) read(name string) ([]byte, fs.FileMode, error) {
-	if !isDrawing(name) {
-		return nil, 0, store.ErrNotFound
+func (s *Store) Delete(_ context.Context, name string, base store.Revision) error {
+	release, err := s.lock()
+	if err != nil {
+		return err
 	}
-	// A link would be replaced by a plain file on the next save.
+	defer release()
+	current, _, err := s.read(name)
+	if err != nil {
+		return err
+	}
+	if revisionOf(current) != base {
+		return store.ErrChanged
+	}
+	return translate(s.root.Remove(name))
+}
+
+// stat describes a drawing. A link is not one, because the next save would
+// replace it by a plain file.
+func (s *Store) stat(name string) (fs.FileInfo, error) {
+	if !isDrawing(name) {
+		return nil, store.ErrNotFound
+	}
 	info, err := s.root.Lstat(name)
 	if err != nil {
-		return nil, 0, translate(err)
+		return nil, translate(err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, 0, store.ErrNotFound
+		return nil, store.ErrNotFound
+	}
+	return info, nil
+}
+
+func (s *Store) read(name string) ([]byte, fs.FileMode, error) {
+	info, err := s.stat(name)
+	if err != nil {
+		return nil, 0, err
 	}
 	file, err := s.root.Open(name)
 	if err != nil {

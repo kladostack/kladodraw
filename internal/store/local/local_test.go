@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/kladostack/kladodraw/internal/atomicfile"
 	"github.com/kladostack/kladodraw/internal/store"
@@ -220,5 +222,77 @@ func TestNewNamesWorkOnEverySystem(t *testing.T) {
 	}
 	if validNewName("a.txt") {
 		t.Error("another extension is accepted")
+	}
+}
+
+func TestTwoCopiesNeverOverwriteEachOther(t *testing.T) {
+	first, folder := open(t)
+	second, err := Open(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	create(t, first, name, "")
+
+	const saves = 40
+	var group sync.WaitGroup
+	for _, s := range []*Store{first, second} {
+		group.Go(func() {
+			for done := 0; done < saves; {
+				data, revision, err := s.Read(t.Context(), name)
+				if err == nil {
+					_, err = s.Write(t.Context(), name, append(data, 'x'), revision)
+				}
+				switch {
+				case err == nil:
+					done++
+				case !errors.Is(err, store.ErrChanged):
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	group.Wait()
+	wantFile(t, filepath.Join(folder, name), strings.Repeat("x", 2*saves))
+	wantOnly(t, folder, name) // the lock leaves no file behind
+}
+
+func TestDeleteOnlyRemovesTheVersionThatWasRead(t *testing.T) {
+	s, folder := open(t)
+	revision := create(t, s, name, "old")
+	path := filepath.Join(folder, name)
+	if err := os.WriteFile(path, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(t.Context(), name, revision); !errors.Is(err, store.ErrChanged) {
+		t.Fatal(err)
+	}
+	wantFile(t, path, "new")
+	_, revision, _ = s.Read(t.Context(), name)
+	if err := s.Delete(t.Context(), name, revision); err != nil {
+		t.Fatal(err)
+	}
+	wantOnly(t, folder)
+}
+
+func TestRevisionNoticesEveryChange(t *testing.T) {
+	s, folder := open(t)
+	first := create(t, s, name, "1")
+	path := filepath.Join(folder, name)
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time it is known
+		if revision, err := s.Revision(t.Context(), name); err != nil || revision != first {
+			t.Fatal(revision, err)
+		}
+	}
+	if err := os.WriteFile(path, []byte("2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if revision, err := s.Revision(t.Context(), name); err != nil || revision == first {
+		t.Fatal(revision, err)
 	}
 }

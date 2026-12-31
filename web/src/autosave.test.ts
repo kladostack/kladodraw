@@ -1,12 +1,23 @@
 import { ApiError } from "./api";
 import { Autosave } from "./autosave";
 import type { SaveStatus } from "./autosave";
+import { UnreadableDrawing } from "./unreadable";
 
 const setup = (write: (content: string, base: string) => Promise<string>) => {
   const statuses: SaveStatus["kind"][] = [];
   const spy = vi.fn(write);
   const autosave = new Autosave<string>({
     revision: "r0",
+    content: "a",
+    read: async () => ({ content: "a", revision: "r0" }),
+    readRevision: async () => "r0",
+    backup: async () => {},
+    merge: () => {
+      throw new Error("Nothing to merge.");
+    },
+    replace: (content) => content,
+    isBusy: () => false,
+    onConflict: () => {},
     fingerprint: (scene) => scene,
     serialize: (scene) => scene,
     write: spy,
@@ -59,6 +70,7 @@ describe("Autosave", () => {
     autosave.change("a");
     autosave.change("b");
     const first = autosave.flush();
+    await vi.advanceTimersByTimeAsync(0);
     autosave.change("c");
     const second = autosave.flush();
     expect(write).toHaveBeenCalledTimes(1);
@@ -90,9 +102,13 @@ describe("Autosave", () => {
     expect(statuses).toEqual(["saving", "failed", "saving", "saved"]);
   });
 
-  it.each(["changed", "not-found"])("stops saving after the conflict %s, and keeps the content", async (code) => {
+  it("stops saving when the file is gone, and continues when it is back", async () => {
+    let exists = false;
     const { autosave, write, statuses } = setup(async () => {
-      throw new ApiError(code, "conflict");
+      if (!exists) {
+        throw new ApiError("not-found", "gone");
+      }
+      return "r1";
     });
     autosave.change("a");
     autosave.change("b");
@@ -101,7 +117,163 @@ describe("Autosave", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await autosave.flush()).toBe(false);
     expect(write).toHaveBeenCalledTimes(1);
-    expect(statuses.at(-1)).toBe("conflict");
+    expect(statuses.at(-1)).toBe("blocked");
     expect(autosave.content()).toBe("c");
+    exists = true;
+    await autosave.poll();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(write).toHaveBeenLastCalledWith("c", "r0");
+    expect(statuses.at(-1)).toBe("saved");
+  });
+});
+
+/** A file that several copies share. A drawing is a list of letters. */
+class SharedFile {
+  content = "a";
+  number = 0;
+  backups: string[] = [];
+  busy = false;
+  shown = "";
+  conflicts = 0;
+
+  save(content: string) {
+    this.content = content;
+    return `r${++this.number}`;
+  }
+
+  open() {
+    const statuses: SaveStatus[] = [];
+    this.shown = this.content;
+    const autosave = new Autosave<string>({
+      revision: `r${this.number}`,
+      content: this.content,
+      fingerprint: (scene) => scene,
+      serialize: (scene) => scene,
+      read: async () => ({ content: this.content, revision: `r${this.number}` }),
+      readRevision: async () => `r${this.number}`,
+      write: async (content, base) => {
+        if (base !== `r${this.number}`) {
+          throw new ApiError("changed", "changed");
+        }
+        return this.save(content);
+      },
+      backup: async (reason, content) => void this.backups.push(`${reason} ${content}`),
+      merge: (_base, theirs) => {
+        if (theirs === "?") {
+          throw new UnreadableDrawing();
+        }
+        const merged = [...new Set([...theirs, ...this.shown])].sort().join("");
+        return {
+          conflicts: theirs.includes("!") ? 1 : 0,
+          settings: [],
+          losesMine: false,
+          differsFromMine: merged !== this.shown,
+          differsFromTheirs: merged !== theirs,
+          apply: () => (this.shown = merged),
+        };
+      },
+      replace: (content) => (this.shown = content),
+      isBusy: () => this.busy,
+      onStatus: (status) => statuses.push(status),
+      onConflict: ({ conflicts }) => (this.conflicts += conflicts),
+    });
+    const draw = (scene: string) => autosave.change((this.shown = scene));
+    draw(this.content);
+    return { autosave, draw, statuses };
+  }
+}
+
+describe("changes from somewhere else", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("shows them without saving again", async () => {
+    const file = new SharedFile();
+    const { autosave, statuses } = file.open();
+    file.save("ab");
+    await autosave.poll();
+    expect(file.shown).toBe("ab");
+    expect(file.number).toBe(1);
+    expect(statuses.at(-1)?.kind).toBe("merged");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses.at(-1)?.kind).toBe("saved");
+  });
+
+  it("merges them before a save", async () => {
+    const file = new SharedFile();
+    const { autosave, draw } = file.open();
+    file.save("ab");
+    draw("ac");
+    expect(await autosave.flush()).toBe(true);
+    expect(file.content).toBe("abc");
+    expect(file.backups).toEqual(["opened a"]);
+  });
+
+  it("waits while a shape is being moved", async () => {
+    const file = new SharedFile();
+    const { autosave, draw } = file.open();
+    file.busy = true;
+    file.save("ab");
+    draw("ac");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect([file.content, file.shown]).toEqual(["ab", "ac"]);
+    expect(autosave.isDirty()).toBe(true);
+    file.busy = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(file.content).toBe("abc");
+  });
+
+  it("backs up the other version before a conflict is saved", async () => {
+    const file = new SharedFile();
+    const { autosave, draw } = file.open();
+    file.save("a!");
+    draw("ac");
+    await autosave.flush();
+    expect(file.backups).toContain("conflict a!");
+    expect(file.conflicts).toBe(1);
+  });
+
+  it("changes nothing when the backup of a conflict fails", async () => {
+    const file = new SharedFile();
+    file.backups.push = () => {
+      throw new Error("disk full");
+    };
+    const { autosave, draw, statuses } = file.open();
+    file.save("a!");
+    draw("ac");
+    expect(await autosave.flush()).toBe(false);
+    expect([file.content, file.shown]).toEqual(["a!", "ac"]);
+    expect(statuses.at(-1)?.kind).toBe("failed");
+  });
+
+  it("leaves a file alone that is only half there", async () => {
+    const file = new SharedFile();
+    const { autosave, draw, statuses } = file.open();
+    file.save("?");
+    draw("ac");
+    expect(await autosave.flush()).toBe(false);
+    expect(file.content).toBe("?");
+    expect(statuses.at(-1)).toMatchObject({ kind: "blocked", code: "unreadable", unsaved: true });
+    file.save("ab");
+    await autosave.poll();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(file.content).toBe("abc");
+  });
+
+  it("restores a backup, and backs up what it replaces", async () => {
+    const file = new SharedFile();
+    const { autosave, draw } = file.open();
+    draw("abc");
+    expect(await autosave.restore("z")).toBe(true);
+    expect(file.content).toBe("z");
+    expect(file.backups).toEqual(["opened a", "restore abc"]);
+  });
+
+  it("backs up both files before it merges a second one", async () => {
+    const file = new SharedFile();
+    const { autosave } = file.open();
+    expect(await autosave.mergeCopy("xy")).toBe(true);
+    expect(file.content).toBe("axy");
+    expect(file.backups.slice(0, 2)).toEqual(["merge a", "copy xy"]);
   });
 });

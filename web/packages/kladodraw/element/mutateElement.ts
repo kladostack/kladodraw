@@ -7,6 +7,7 @@ import type { Mutable } from "../utility-types";
 import { ShapeCache } from "../scene/ShapeCache";
 import { isElbowArrow } from "./typeChecks";
 import { updateElbowArrowPoints } from "./elbowArrow";
+import { getAutoCurvePoints, getChangedBend, isAutoCurve } from "./autoCurve";
 import type { Radians } from "@kladodraw/math";
 
 export type ElementUpdate<TElement extends KladodrawElement> = Omit<
@@ -68,6 +69,25 @@ export const mutateElement = <TElement extends Mutable<KladodrawElement>>(
           isDragging: options?.isDragging,
         },
       ),
+    };
+  } else if (
+    isAutoCurve({ ...element, ...updates } as KladodrawElement) &&
+    (points || startBinding !== undefined || endBinding !== undefined) &&
+    (points ?? (element as any).points).length > 1
+  ) {
+    const { curveBend = points && getChangedBend(element as any, points) } =
+      updates as any;
+    const bend = curveBend == null ? {} : { curveBend };
+    const curved = getAutoCurvePoints({
+      ...element,
+      ...updates,
+      ...bend,
+    } as any);
+    updates = {
+      ...updates,
+      ...bend,
+      ...getSizeFromPoints(curved),
+      points: curved,
     };
   } else if (typeof points !== "undefined") {
     updates = { ...getSizeFromPoints(points), ...updates };

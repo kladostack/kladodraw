@@ -398,6 +398,7 @@ import { activeEyeDropperAtom } from "./EyeDropper";
 import type { KladodrawElementSkeleton } from "../data/transform";
 import { convertToKladodrawElements } from "../data/transform";
 import type { ValueOf } from "../utility-types";
+import { isAutoCurve } from "../element/autoCurve";
 import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
 import { StaticCanvas, InteractiveCanvas } from "./canvases";
 import { Renderer } from "../scene/Renderer";
@@ -4386,7 +4387,10 @@ class App extends React.Component<AppProps, AppState> {
                   selectedElements[0].id
               ) {
                 this.store.shouldCaptureIncrement();
-                if (!isElbowArrow(selectedElement)) {
+                if (
+                  !isElbowArrow(selectedElement) &&
+                  !isAutoCurve(selectedElement)
+                ) {
                   this.setState({
                     editingLinearElement: new LinearElementEditor(
                       selectedElement,
@@ -5362,7 +5366,8 @@ class App extends React.Component<AppProps, AppState> {
         (!this.state.editingLinearElement ||
           this.state.editingLinearElement.elementId !==
             selectedElements[0].id) &&
-        !isElbowArrow(selectedElements[0])
+        !isElbowArrow(selectedElements[0]) &&
+        !isAutoCurve(selectedElements[0])
       ) {
         this.store.shouldCaptureIncrement();
         this.setState({
@@ -7771,6 +7776,10 @@ class App extends React.Component<AppProps, AppState> {
         ? [currentItemStartArrowhead, currentItemEndArrowhead]
         : [null, null];
 
+    const autoCurve = !!this.state.currentItemAutoCurve?.[elementType];
+    const arrowType = autoCurve
+      ? ARROW_TYPE.round
+      : this.state.currentItemArrowType;
     const element =
       elementType === "arrow"
         ? newArrowElement({
@@ -7778,7 +7787,7 @@ class App extends React.Component<AppProps, AppState> {
             ...place,
             ...this.getCurrentItemStyle(),
             roundness:
-              this.state.currentItemArrowType === ARROW_TYPE.round
+              arrowType === ARROW_TYPE.round
                 ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
                 : // note, roundness doesn't have any effect for elbow arrows,
                   // but it's best to set it to null as well
@@ -7786,22 +7795,22 @@ class App extends React.Component<AppProps, AppState> {
             startArrowhead,
             endArrowhead,
             locked: false,
-            elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
-            fixedSegments:
-              this.state.currentItemArrowType === ARROW_TYPE.elbow
-                ? []
-                : null,
+            elbowed: arrowType === ARROW_TYPE.elbow,
+            fixedSegments: arrowType === ARROW_TYPE.elbow ? [] : null,
           })
         : newLinearElement({
             type: elementType,
             ...place,
             ...this.getCurrentItemStyle(),
             roundness:
-              this.state.currentItemRoundness === "round"
+              autoCurve || this.state.currentItemRoundness === "round"
                 ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
                 : null,
             locked: false,
           });
+    if (autoCurve) {
+      mutateElement(element, { autoCurve }, false);
+    }
     const attach = this.state.currentItemAttach?.[elementType];
     if (attach !== undefined) {
       mutateElement(element, { attachToShapes: attach }, false);
@@ -7832,7 +7841,10 @@ class App extends React.Component<AppProps, AppState> {
 
       // Elbow arrows cannot be created by putting down points
       // only the start and end points can be defined
-      if (isElbowArrow(multiElement) && multiElement.points.length > 1) {
+      if (
+        (isElbowArrow(multiElement) || isAutoCurve(multiElement)) &&
+        multiElement.points.length > 1
+      ) {
         mutateElement(multiElement, {
           lastCommittedPoint:
             multiElement.points[multiElement.points.length - 1],
@@ -8755,7 +8767,10 @@ class App extends React.Component<AppProps, AppState> {
           let dx = gridX - newElement.x;
           let dy = gridY - newElement.y;
 
-          if (shouldRotateWithDiscreteAngle(event) && points.length === 2) {
+          if (
+            shouldRotateWithDiscreteAngle(event) &&
+            (points.length === 2 || isAutoCurve(newElement))
+          ) {
             ({ width: dx, height: dy } = getLockedLinearCursorAlignSize(
               newElement.x,
               newElement.y,
@@ -8774,7 +8789,8 @@ class App extends React.Component<AppProps, AppState> {
             );
           } else if (
             points.length === 2 ||
-            (points.length > 1 && isElbowArrow(newElement))
+            (points.length > 1 &&
+              (isElbowArrow(newElement) || isAutoCurve(newElement)))
           ) {
             mutateElement(
               newElement,

@@ -10,9 +10,14 @@ import { binary } from "./build";
 /** The app with its own settings and an empty folder for drawings. */
 export class App {
   readonly home = fs.mkdtempSync(path.join(os.tmpdir(), "kladodraw-e2e-"));
-  readonly folder = path.join(this.home, "Drawings");
+  readonly folder: string;
   private process: ChildProcess | null = null;
   link = "";
+
+  /** Give it the folder of another copy to share it. */
+  constructor(folder?: string) {
+    this.folder = folder ?? path.join(this.home, "Drawings");
+  }
 
   async start() {
     this.process = spawn(binary, ["--no-browser"], {
@@ -90,13 +95,16 @@ const watchNetwork = async (context: BrowserContext, foreign: string[]) => {
   });
 };
 
-export const test = base.extend<{ app: App; localOnly: string[] }>({
-  app: async ({}, use) => {
-    const app = new App();
-    await use(app);
-    await app.stop();
-    fs.rmSync(app.home, { recursive: true, force: true });
-  },
+const useApp = async (app: App, use: (app: App) => Promise<void>) => {
+  await use(app);
+  await app.stop();
+  fs.rmSync(app.home, { recursive: true, force: true });
+};
+
+export const test = base.extend<{ app: App; other: App; localOnly: string[] }>({
+  app: async ({}, use) => useApp(new App(), use),
+  /** A second running copy on the same folder. */
+  other: async ({ app }, use) => useApp(new App(app.folder), use),
   localOnly: [
     async ({ context }, use) => {
       const foreign: string[] = [];

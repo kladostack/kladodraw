@@ -21,10 +21,11 @@ browser page <- /api on 127.0.0.1 -> Go binary -> Store -> local folder
 main.go                    flags, start the server, open the browser
 internal/server/           page, API, session token, Host and Origin checks
 internal/store/            Store interface, and local/ for a folder
-internal/config/           settings, shape library, and icon sets of the user
+internal/config/           settings, shape library, icon sets, and backups of the user
 internal/atomicfile/       writes that a crash cannot leave half done
 internal/platform/         browser, config folder, and drives by system
 web/src/                   the page: dialogs, editor, autosave, file format
+web/src/sync/              merging, and finding second files of sync tools
 web/src/icons/             the icons panel, and reading icon files and ZIP files
 web/src/compat/            opens files of the original project
 web/packages/              the imported drawing engine, never edited by hand
@@ -99,6 +100,11 @@ Every change to `web/packages` is a patch, because an import replaces the folder
 - Write to a temporary file in the same folder, then rename it.
 - Keep a backup before replacing a version that was not merged cleanly.
 - A deleted shape stays deleted after a merge, unless the other side edited it.
+- Without a common earlier version nobody knows what was deleted. Then keep every
+  shape.
+- After a merge, attached lines end at the saved spot on their shape.
+- Lock the folder between the version check and the write, because two copies of
+  the app can run on it.
 - A file that cannot be read is reported and left as it is. Never overwrite it.
 
 ### Secrets

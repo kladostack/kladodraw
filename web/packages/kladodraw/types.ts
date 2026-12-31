@@ -319,6 +319,8 @@ export interface AppState {
   currentItemKeepColors?: boolean;
   /** Whether new lines and arrows attach. They do when it is not set. */
   currentItemAttach?: { line?: boolean; arrow?: boolean };
+  /** Whether new lines and arrows curve on their own, see `isAutoCurve`. */
+  currentItemAutoCurve?: { line?: boolean; arrow?: boolean };
   viewBackgroundColor: string;
   scrollX: number;
   scrollY: number;
