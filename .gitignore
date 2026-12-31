@@ -1,0 +1,25 @@
+# Private notes and agent files
+.local/
+.plans/
+AGENTS.*.md
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+client_secret*.json
+
+# Build output
+/bin/
+/dist/
+node_modules/
+web/dist/
+coverage/
+test-results/
+playwright-report/
+
+# Editors and systems
+.claude/settings.local.json
+.idea/
+.vscode/
+.DS_Store
