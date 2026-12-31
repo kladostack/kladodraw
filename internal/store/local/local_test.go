@@ -198,7 +198,7 @@ func TestNamesStayInsideTheFolder(t *testing.T) {
 		if _, err := s.Create(t.Context(), name, []byte("x")); err == nil {
 			t.Errorf("Create(%q) worked", name)
 		}
-		if _, err := s.Write(t.Context(), name, []byte("x"), revisionOf([]byte("secret"))); err == nil {
+		if _, err := s.Write(t.Context(), name, []byte("x"), store.RevisionOf([]byte("secret"))); err == nil {
 			t.Errorf("Write(%q) worked", name)
 		}
 	}
@@ -211,16 +211,16 @@ func TestNamesStayInsideTheFolder(t *testing.T) {
 func TestNewNamesWorkOnEverySystem(t *testing.T) {
 	bad := []string{"a:b", "CON", "nul.old", "a?", "a.", " a", "a ", "a\n", strings.Repeat("a", 250)}
 	for _, title := range bad {
-		if validNewName(title + store.Extension) {
+		if store.ValidNewName(title + store.Extension) {
 			t.Errorf("%q is accepted", title)
 		}
 	}
 	for _, title := range []string{"a", "v1.2", "Console", "Größe 图"} {
-		if !validNewName(title + store.Extension) {
+		if !store.ValidNewName(title + store.Extension) {
 			t.Errorf("%q is rejected", title)
 		}
 	}
-	if validNewName("a.txt") {
+	if store.ValidNewName("a.txt") {
 		t.Error("another extension is accepted")
 	}
 }

@@ -58,6 +58,14 @@ body,
   transform: translateX(-50%);
 }
 
+/* Here the engine shows a toolbar at the bottom, which would hide the title. */
+@media (max-width: 730px), (max-width: 1000px) and (max-height: 500px) {
+  .title {
+    bottom: 5rem;
+    max-width: calc(100vw - 2rem);
+  }
+}
+
 .title button {
   display: flex;
   gap: 0.75rem;
@@ -189,6 +197,58 @@ body,
 .banner button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.modal footer {
+  flex-wrap: wrap;
+}
+
+.place {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.place button {
+  flex: none;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.other-place {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.other-place p {
+  margin: 0;
+}
+
+.other-place button {
+  flex: none;
+}
+
+.modal p a {
+  color: var(--accent);
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  justify-content: flex-end;
+}
+
+.details em {
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-style: normal;
 }
 
 .modal .plain {
@@ -337,6 +397,22 @@ body,
 
 /* An open panel leaves the toolbar where it is. Where both do not fit next to
    each other, the panel starts below it. */
+@media (max-width: 30rem) {
+  .rows li button:first-child:not(:only-child) {
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .rows .details {
+    justify-content: flex-start;
+  }
+
+  .other-place {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 @media (max-width: 1260px) {
   .kladodraw:not(.kladodraw--mobile) .sidebar {
     top: 4.75rem;

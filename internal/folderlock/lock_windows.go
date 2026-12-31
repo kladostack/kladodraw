@@ -1,4 +1,4 @@
-package local
+package folderlock
 
 import (
 	"crypto/sha256"
@@ -12,9 +12,9 @@ import (
 
 const errorSharingViolation = syscall.Errno(32)
 
-// tryLock opens a file that nobody else may open meanwhile. It is kept outside
+// TryLock opens a file that nobody else may open meanwhile. It is kept outside
 // the folder, so it is not synced. The system closes it when the program ends.
-func tryLock(root *os.Root) (release func(), busy bool) {
+func TryLock(root *os.Root) (release func(), busy bool) {
 	sum := sha256.Sum256([]byte(strings.ToLower(root.Name())))
 	name := filepath.Join(os.TempDir(), "kladodraw-"+hex.EncodeToString(sum[:8])+".lock")
 	path, err := syscall.UTF16PtrFromString(name)

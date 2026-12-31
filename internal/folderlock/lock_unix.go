@@ -1,6 +1,8 @@
 //go:build !windows
 
-package local
+// Package folderlock keeps two running copies of the app from writing to one folder
+// at the same time.
+package folderlock
 
 import (
 	"errors"
@@ -8,9 +10,9 @@ import (
 	"syscall"
 )
 
-// tryLock locks the folder itself, so no extra file appears in it. The system
+// TryLock locks the folder itself, so no extra file appears in it. The system
 // releases the lock when the program ends.
-func tryLock(root *os.Root) (release func(), busy bool) {
+func TryLock(root *os.Root) (release func(), busy bool) {
 	folder, err := root.Open(".")
 	if err != nil {
 		return nil, false

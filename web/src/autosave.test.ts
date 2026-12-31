@@ -9,7 +9,7 @@ const setup = (write: (content: string, base: string) => Promise<string>) => {
   const autosave = new Autosave<string>({
     revision: "r0",
     content: "a",
-    read: async () => ({ content: "a", revision: "r0" }),
+    readNewer: async () => ({ content: "a", revision: "r0", base: null }),
     readRevision: async () => "r0",
     backup: async () => {},
     merge: () => {
@@ -135,6 +135,9 @@ class SharedFile {
   busy = false;
   shown = "";
   conflicts = 0;
+  /** The storage names it after working offline. */
+  givenBase: string | null = null;
+  mergedWith: (string | null)[] = [];
 
   save(content: string) {
     this.content = content;
@@ -149,7 +152,7 @@ class SharedFile {
       content: this.content,
       fingerprint: (scene) => scene,
       serialize: (scene) => scene,
-      read: async () => ({ content: this.content, revision: `r${this.number}` }),
+      readNewer: async () => ({ content: this.content, revision: `r${this.number}`, base: this.givenBase }),
       readRevision: async () => `r${this.number}`,
       write: async (content, base) => {
         if (base !== `r${this.number}`) {
@@ -158,7 +161,8 @@ class SharedFile {
         return this.save(content);
       },
       backup: async (reason, content) => void this.backups.push(`${reason} ${content}`),
-      merge: (_base, theirs) => {
+      merge: (base, theirs) => {
+        this.mergedWith.push(base);
         if (theirs === "?") {
           throw new UnreadableDrawing();
         }
@@ -258,6 +262,24 @@ describe("changes from somewhere else", () => {
     await autosave.poll();
     await vi.advanceTimersByTimeAsync(1000);
     expect(file.content).toBe("abc");
+  });
+
+  it("merges with the base that the storage names, and always saves the result", async () => {
+    const file = new SharedFile();
+    const { autosave, draw } = file.open();
+    draw("ab");
+    await autosave.flush();
+    file.save("ab");
+    file.givenBase = "a";
+    await autosave.poll();
+    expect(file.mergedWith).toEqual(["a"]);
+    // The result equals the other version, but the storage waits for it.
+    expect(file.number).toBe(3);
+    file.save("abc");
+    file.givenBase = null;
+    await autosave.poll();
+    expect(file.mergedWith).toEqual(["a", "ab"]);
+    expect(file.number).toBe(4);
   });
 
   it("restores a backup, and backs up what it replaces", async () => {

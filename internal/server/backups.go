@@ -9,9 +9,9 @@ import (
 	"github.com/kladostack/kladodraw/internal/store"
 )
 
-func (s *Server) listBackups(_ store.Store, w http.ResponseWriter, r *http.Request) {
-	folder, _ := s.current()
-	backups, err := s.config.Backups(folder, r.PathValue("name"))
+func (s *Server) listBackups(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+	place, id := drawings.Key(r.PathValue("name"))
+	backups, err := s.config.Backups(place, id)
 	if err != nil {
 		failBackup(w, err)
 		return
@@ -19,9 +19,9 @@ func (s *Server) listBackups(_ store.Store, w http.ResponseWriter, r *http.Reque
 	reply(w, http.StatusOK, backups)
 }
 
-func (s *Server) getBackup(_ store.Store, w http.ResponseWriter, r *http.Request) {
-	folder, _ := s.current()
-	data, err := s.config.Backup(folder, r.PathValue("name"), r.PathValue("id"))
+func (s *Server) getBackup(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+	place, id := drawings.Key(r.PathValue("name"))
+	data, err := s.config.Backup(place, id, r.PathValue("id"))
 	if err != nil {
 		failBackup(w, err)
 		return
@@ -32,13 +32,13 @@ func (s *Server) getBackup(_ store.Store, w http.ResponseWriter, r *http.Request
 
 // saveBackup takes the content from the page, because the file may have changed
 // again since the page read it.
-func (s *Server) saveBackup(_ store.Store, w http.ResponseWriter, r *http.Request) {
+func (s *Server) saveBackup(drawings store.Store, w http.ResponseWriter, r *http.Request) {
 	data, ok := readJSON(w, r)
 	if !ok {
 		return
 	}
-	folder, _ := s.current()
-	if err := s.config.SaveBackup(folder, r.PathValue("name"), r.URL.Query().Get("reason"), data); err != nil {
+	place, id := drawings.Key(r.PathValue("name"))
+	if err := s.config.SaveBackup(place, id, r.URL.Query().Get("reason"), data); err != nil {
 		failBackup(w, err)
 		return
 	}

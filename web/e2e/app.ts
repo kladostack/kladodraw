@@ -13,6 +13,9 @@ export class App {
   readonly folder: string;
   private process: ChildProcess | null = null;
   link = "";
+  /** The address of a fake Google. Without it, Google Drive is not offered. */
+  google = "";
+  keychain = path.join(this.home, "keychain");
 
   /** Give it the folder of another copy to share it. */
   constructor(folder?: string) {
@@ -20,6 +23,7 @@ export class App {
   }
 
   async start() {
+    fs.mkdirSync(path.join(this.home, "keychain"), { recursive: true });
     this.process = spawn(binary, ["--no-browser"], {
       env: {
         ...process.env,
@@ -27,6 +31,8 @@ export class App {
         USERPROFILE: this.home,
         XDG_CONFIG_HOME: path.join(this.home, "config"),
         AppData: path.join(this.home, "config"),
+        KLADODRAW_TEST_GOOGLE: this.google,
+        KLADODRAW_TEST_KEYCHAIN: this.keychain,
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

@@ -20,7 +20,9 @@ browser page <- /api on 127.0.0.1 -> Go binary -> Store -> local folder
 ```
 main.go                    flags, start the server, open the browser
 internal/server/           page, API, session token, Host and Origin checks
-internal/store/            Store interface, and local/ for a folder
+internal/store/            Store interface, local/ for a folder, and drive/ for Google Drive
+internal/google/           Google sign-in, keychain, and Drive calls, and fake/ for tests
+internal/folderlock/       keeps two running copies from writing at once
 internal/config/           settings, shape library, icon sets, and backups of the user
 internal/atomicfile/       writes that a crash cannot leave half done
 internal/platform/         browser, config folder, and drives by system
@@ -31,6 +33,7 @@ web/src/compat/            opens files of the original project
 web/packages/              the imported drawing engine, never edited by hand
 web/e2e/                   end-to-end tests against the real binary
 web/notices.ts             builds THIRD_PARTY_NOTICES.md
+scripts/build.sh           builds the binary with Google Drive
 scripts/import-upstream.sh copies, renames, and patches the engine
 scripts/patches/           our changes to the engine
 scripts/licenses/          license texts that no package brings along
@@ -47,6 +50,7 @@ in the `web` folder. Run `npm ci` there first.
 |---|---|
 | Build the page | `npm run build` |
 | Build the binary, after the page | `go build -o bin/kladodraw .` |
+| Build it with Google Drive | `scripts/build.sh`, with the JSON file of a Google OAuth client. The script says where it goes |
 | Run | `bin/kladodraw`, with `--no-browser` to only print the link and `--port` for a fixed port |
 | Go tests | `go vet ./... && go test ./...` |
 | Type check | `npm run typecheck` |
@@ -126,6 +130,10 @@ access and refresh tokens, the OAuth client secret, and the session token.
 
 - Request the `drive.file` scope and no other.
 - Sign in with PKCE and a loopback redirect.
+- Google has no conditional save. After each upload, look for a version that
+  someone else saved in between, and merge it.
+- A change is on the disk before it is uploaded. It stays there until Google has
+  it, also after a restart or an expired sign-in.
 
 ### Licence notices
 
