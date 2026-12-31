@@ -78,7 +78,7 @@ func TestEveryAPICallNeedsTheToken(t *testing.T) {
 		{"POST", "/api/drawings/a.kladodraw/backups"},
 		{"GET", "/api/icons"}, {"GET", "/api/icons/a"}, {"PUT", "/api/icons/a"}, {"DELETE", "/api/icons/a"},
 		{"GET", "/api/drawings/a.kladodraw/newer"}, {"GET", "/api/google"}, {"POST", "/api/google/sign-in"},
-		{"POST", "/api/google/use"}, {"POST", "/api/google/disconnect"},
+		{"POST", "/api/google/use"}, {"POST", "/api/google/disconnect"}, {"POST", "/api/updates"},
 	}
 	for _, call := range calls {
 		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.Token()} {
@@ -258,4 +258,19 @@ func TestBackupsOverTheAPI(t *testing.T) {
 	a.want(a.do("DELETE", renamed, ""), 428)
 	a.want(a.do("DELETE", renamed, "", "If-Match", `"other"`), 409)
 	a.want(a.do("DELETE", renamed, "", "If-Match", etag), 204)
+}
+
+// A container listens on one port and is reached on another one.
+func TestThePublishedPortIsAllowedToo(t *testing.T) {
+	a := start(t)
+	s := New(nil, a.server.config, "9000", "8080")
+	defer s.Close()
+	a.server, a.handler = s, s.Handler()
+	for _, good := range []string{"127.0.0.1:9000", "localhost:9000", "127.0.0.1:8080"} {
+		a.want(a.do("GET", "/api/state", "", "Host", good, "Origin", "http://"+good), 200)
+	}
+	for _, bad := range []string{"127.0.0.1:9001", "127.0.0.1", "0.0.0.0:8080", "192.0.2.1:8080", "drawings.example.com:9000"} {
+		a.want(a.do("GET", "/api/state", "", "Host", bad), http.StatusForbidden)
+	}
+	a.want(a.do("GET", "/api/state", "", "Host", "127.0.0.1:9000", "Origin", "http://127.0.0.1:8080"), http.StatusForbidden)
 }

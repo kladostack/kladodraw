@@ -16,6 +16,7 @@ import (
 	"github.com/kladostack/kladodraw/internal/config"
 	"github.com/kladostack/kladodraw/internal/store"
 	"github.com/kladostack/kladodraw/internal/store/local"
+	"github.com/kladostack/kladodraw/internal/update"
 )
 
 const maxBody = 512 << 20
@@ -48,14 +49,23 @@ type Server struct {
 	visit        *visit
 }
 
-// New prepares a server for the given port. The folder from the settings is
-// opened when it is still there.
-func New(page fs.FS, dir *config.Dir, port string) *Server {
+// New prepares a server that this machine reaches on the given ports. There are two
+// when a container publishes its port as another one. The folder from the settings
+// is opened when it is still there.
+func New(page fs.FS, dir *config.Dir, ports ...string) *Server {
 	s := &Server{
 		page:   page,
 		config: dir,
 		token:  rand.Text(),
-		hosts:  map[string]bool{"127.0.0.1:" + port: true, "localhost:" + port: true},
+		hosts:  map[string]bool{},
+	}
+	for _, port := range ports {
+		for _, name := range []string{"127.0.0.1", "localhost"} {
+			s.hosts[name+":"+port] = true
+			if port == "80" { // browsers leave this one out
+				s.hosts[name] = true
+			}
+		}
 	}
 	if folder := dir.Settings().Folder; folder != "" {
 		_ = s.openFolder(folder) // the page asks for a folder when this fails
@@ -127,6 +137,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/google/sign-in", s.startSignIn)
 	api.HandleFunc("POST /api/google/use", s.chooseDrive)
 	api.HandleFunc("POST /api/google/disconnect", s.disconnect)
+	api.HandleFunc("POST /api/updates", s.checkForUpdates)
 	api.HandleFunc("GET /api/library", s.getLibrary)
 	api.HandleFunc("PUT /api/library", s.putLibrary)
 	api.HandleFunc("GET /api/icons", s.listIconSets)
@@ -219,10 +230,12 @@ type state struct {
 	// Place names where the drawings are, for the user.
 	Place   string `json:"place"`
 	PlaceID string `json:"placeId"`
+	// Version is empty in a build that is not a release.
+	Version string `json:"version"`
 }
 
 func (s *Server) getState(w http.ResponseWriter, _ *http.Request) {
-	result := state{Settings: s.config.Settings()}
+	result := state{Settings: s.config.Settings(), Version: update.Version}
 	s.mu.RLock()
 	folder := s.folder
 	s.mu.RUnlock()

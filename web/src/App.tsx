@@ -335,7 +335,7 @@ export const App = () => {
           onClose={close}
         />
       )}
-      {dialog?.kind === "about" && <AboutDialog onClose={close} />}
+      {dialog?.kind === "about" && <AboutDialog version={state?.version ?? ""} onClose={close} />}
       {dialog?.kind === "message" && (
         <Modal title={dialog.title} onClose={close}>
           <p role="alert">{dialog.text}</p>

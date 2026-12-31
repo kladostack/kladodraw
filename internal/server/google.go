@@ -119,8 +119,12 @@ func (s *Server) startSignIn(w http.ResponseWriter, r *http.Request) {
 	if now := s.connected(); now != nil {
 		hint = now.session.Account.Email
 	}
-	_, port, _ := strings.Cut(r.Host, ":")
-	signIn, link := google.NewSignIn("http://127.0.0.1:"+port+"/google/callback", request.Pick, hint)
+	// The browser may use another port than the app, when a container publishes it.
+	address := "http://127.0.0.1"
+	if _, port, ok := strings.Cut(r.Host, ":"); ok {
+		address += ":" + port
+	}
+	signIn, link := google.NewSignIn(address+"/google/callback", request.Pick, hint)
 	s.mu.Lock()
 	s.visit = &visit{signIn: signIn, pick: request.Pick, State: "waiting"}
 	s.mu.Unlock()

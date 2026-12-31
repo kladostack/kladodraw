@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+# No job here needs a secret, and a pull request from a fork never gets one.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.27.5"
+  NODE_VERSION: "24.24.0"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Minutes are free for a public repository only.
+        system: ${{ fromJSON(github.event.repository.private && '["ubuntu-26.04"]' || '["ubuntu-26.04", "macos-26", "windows-2025"]') }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Build the page, and compare the notices with it
+        run: npm run build
+        working-directory: web
+      - name: Go tests
+        run: go vet ./... && go test ./...
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm run test:app
+        working-directory: web
+      - name: End-to-end tests
+        run: npx playwright install --with-deps --only-shell chromium && npx playwright test
+        working-directory: web
+      - name: Name and notice checks
+        if: runner.os == 'Linux'
+        run: scripts/check-names.sh && scripts/check-notices.sh
+      - name: Install script
+        if: runner.os != 'Windows'
+        run: scripts/test-install.sh
+      - name: Docker image
+        if: runner.os == 'Linux'
+        run: scripts/test-image.sh
+
+  engine:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run test:engine
+        working-directory: web

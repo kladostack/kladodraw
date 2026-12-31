@@ -15,6 +15,9 @@ export class App {
   link = "";
   /** The address of a fake Google. Without it, Google Drive is not offered. */
   google = "";
+  version = "";
+  /** The address of a stand-in for GitHub. */
+  updates = "";
   keychain = path.join(this.home, "keychain");
 
   /** Give it the folder of another copy to share it. */
@@ -33,6 +36,8 @@ export class App {
         AppData: path.join(this.home, "config"),
         KLADODRAW_TEST_GOOGLE: this.google,
         KLADODRAW_TEST_KEYCHAIN: this.keychain,
+        KLADODRAW_TEST_VERSION: this.version,
+        KLADODRAW_TEST_UPDATES: this.updates,
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

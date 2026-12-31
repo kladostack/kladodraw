@@ -16,6 +16,15 @@ export interface AppState {
   /** Where the drawings are, for the user. Empty when that has to be chosen. */
   place: string;
   placeId: string;
+  /** Empty in a build that is not a release. */
+  version: string;
+}
+
+/** The newest release. Its version is empty when there is none. */
+export interface Update {
+  latest: string;
+  newer: boolean;
+  link: string;
 }
 
 /** The connection to Google Drive. */
@@ -112,6 +121,8 @@ export const api = {
     request("PATCH", "/api/settings", { body: JSON.stringify(change) }),
   folders: (path: string) => json<FolderList>("GET", `/api/folders?path=${encodeURIComponent(path)}`),
   chooseFolder: (path: string, create: boolean) => json<AppState>("PUT", "/api/folder", { path, create }),
+  /** Contacts GitHub, so it is only for a click of the user. */
+  checkForUpdates: () => json<Update>("POST", "/api/updates"),
   google: () => json<GoogleState>("GET", "/api/google"),
   signIn: async (pick: boolean) => (await json<{ link: string }>("POST", "/api/google/sign-in", { pick })).link,
   useDrive: () => json<AppState>("POST", "/api/google/use"),

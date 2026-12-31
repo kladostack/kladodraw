@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { canvas, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
 import { zip } from "./zip";
 
@@ -181,6 +183,33 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   await page.getByTestId("main-menu-trigger").click();
   await page.getByText("About", { exact: true }).click();
   await expect(page.locator(".notices")).toContainText("SIL OPEN FONT LICENSE");
+});
+
+test("GitHub is asked for updates only after a click", async ({ app, page }) => {
+  let asked = 0;
+  const github = createServer((_request, response) => {
+    asked++;
+    response.end(JSON.stringify({ tag_name: "v1.3.0" }));
+  });
+  await new Promise<void>((resolve) => github.listen(0, "127.0.0.1", resolve));
+  app.version = "1.2.0";
+  app.updates = `http://127.0.0.1:${(github.address() as AddressInfo).port}/`;
+  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  await page.getByTestId("main-menu-trigger").click();
+  await page.getByText("About", { exact: true }).click();
+  const about = page.getByRole("dialog", { name: "About Kladodraw" });
+  await expect(about).toContainText("Version 1.2.0");
+  await expect(about.locator(".notices")).toContainText("MIT License");
+  expect(asked).toBe(0);
+  await about.getByRole("button", { name: "Check for updates" }).click();
+  await expect(about.getByRole("status")).toContainText("Kladodraw v1.3.0 is available.");
+  await expect(about.getByRole("link")).toHaveAttribute("href", "https://github.com/kladostack/kladodraw/releases/tag/v1.3.0");
+  expect(asked).toBe(1);
+  github.closeAllConnections();
+  await new Promise((resolve) => github.close(resolve));
+  await about.getByRole("button", { name: "Check for updates" }).click();
+  await expect(about.getByRole("status")).toContainText("GitHub could not be reached.");
 });
 
 test("load icons from a ZIP file, drag one to the drawing, and restart", async ({ app, page }) => {
