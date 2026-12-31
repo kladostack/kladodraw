@@ -1765,6 +1765,15 @@ export const eyeDropperIcon = createIcon(
   tablerIconProps,
 );
 
+export const moreToolsIcon = createIcon(
+  <g fill="currentColor" stroke="none">
+    <circle cx="4.5" cy="12" r="2.5" />
+    <circle cx="12" cy="12" r="2.5" />
+    <circle cx="19.5" cy="12" r="2.5" />
+  </g>,
+  tablerIconProps,
+);
+
 export const extraToolsIcon = createIcon(
   <g strokeWidth={1.5}>
     <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>

@@ -25,7 +25,6 @@ import {
 import type { AppState } from "../types";
 import { isPointOnShape } from "@kladodraw/utils/collision";
 import {
-  isArrowElement,
   isBindableElement,
   isBindingElement,
   isBoundToContainer,
@@ -47,7 +46,12 @@ import {
 } from "../utils";
 import { KEYS } from "../keys";
 import { getBoundTextElement, handleBindTextResize } from "./textElement";
-import { aabbForElement, getElementShape, pointInsideBounds } from "../shapes";
+import {
+  aabbForElement,
+  getElementShape,
+  isPathALoop,
+  pointInsideBounds,
+} from "../shapes";
 import {
   compareHeading,
   HEADING_DOWN,
@@ -100,6 +104,8 @@ export const isBindingEnabled = (appState: AppState): boolean => {
 };
 
 export const FIXED_BINDING_DISTANCE = 5;
+/** Not 0, which means that the end points into the shape. */
+const LINE_BINDING_GAP = 1;
 export const BINDING_HIGHLIGHT_THICKNESS = 10;
 export const BINDING_HIGHLIGHT_OFFSET = 4;
 
@@ -252,6 +258,18 @@ const getOriginalBindingsIfStillCloseToArrowEnds = (
     ),
   );
 
+/** An end that already has its place on a shape. */
+const hasFixedEnd = (
+  element: KladodrawLinearElement,
+  startOrEnd: "start" | "end",
+): boolean => {
+  const binding =
+    startOrEnd === "start" ? element.startBinding : element.endBinding;
+  return (
+    isElbowArrow(element) || (binding != null && isFixedPointBinding(binding))
+  );
+};
+
 const getBindingStrategyForDraggingArrowEndpoints = (
   selectedElement: NonDeleted<KladodrawLinearElement>,
   isBindingEnabled: boolean,
@@ -274,7 +292,7 @@ const getBindingStrategyForDraggingArrowEndpoints = (
           zoom,
         )
       : null // If binding is disabled and start is dragged, break all binds
-    : !isElbowArrow(selectedElement)
+    : !hasFixedEnd(selectedElement, "start")
     ? // We have to update the focus and gap of the binding, so let's rebind
       getElligibleElementForBindingElement(
         selectedElement,
@@ -294,7 +312,7 @@ const getBindingStrategyForDraggingArrowEndpoints = (
           zoom,
         )
       : null // If binding is disabled and end is dragged, break all binds
-    : !isElbowArrow(selectedElement)
+    : !hasFixedEnd(selectedElement, "end")
     ? // We have to update the focus and gap of the binding, so let's rebind
       getElligibleElementForBindingElement(
         selectedElement,
@@ -480,35 +498,28 @@ export const bindLinearElement = (
   startOrEnd: "start" | "end",
   elementsMap: NonDeletedSceneElementsMap,
 ): void => {
-  if (!isArrowElement(linearElement)) {
+  const isLine = linearElement.type === "line";
+  if (
+    !isBindingElement(linearElement) ||
+    // the ends of a closed outline have to stay together
+    (isLine && isPathALoop(linearElement.points))
+  ) {
     return;
   }
 
-  const binding: PointBinding | FixedPointBinding = {
-    elementId: hoveredElement.id,
-    ...(isElbowArrow(linearElement)
-      ? {
-          ...calculateFixedPointForElbowArrowBinding(
-            linearElement,
-            hoveredElement,
-            startOrEnd,
-            elementsMap,
-          ),
-          focus: 0,
-          gap: 0,
-        }
-      : {
-          ...normalizePointBinding(
-            calculateFocusAndGap(
-              linearElement,
-              hoveredElement,
-              startOrEnd,
-              elementsMap,
-            ),
-            hoveredElement,
-          ),
-        }),
-  };
+  const binding: PointBinding | FixedPointBinding = isElbowArrow(linearElement)
+    ? {
+        elementId: hoveredElement.id,
+        ...calculateFixedPointForElbowArrowBinding(
+          linearElement,
+          hoveredElement,
+          startOrEnd,
+          elementsMap,
+        ),
+        focus: 0,
+        gap: 0,
+      }
+    : attachEnd(linearElement, hoveredElement, startOrEnd, elementsMap);
 
   mutateElement(linearElement, {
     [startOrEnd === "start" ? "startBinding" : "endBinding"]: binding,
@@ -519,10 +530,138 @@ export const bindLinearElement = (
     mutateElement(hoveredElement, {
       boundElements: (hoveredElement.boundElements || []).concat({
         id: linearElement.id,
+        // also for a line, because every other type is read as bound text
         type: "arrow",
       }),
     });
   }
+};
+
+const getEndPoint = (
+  element: KladodrawLinearElement,
+  startOrEnd: "start" | "end",
+  elementsMap: ElementsMap,
+) =>
+  LinearElementEditor.getPointAtIndexGlobalCoordinates(
+    element as NonDeleted<KladodrawLinearElement>,
+    startOrEnd === "start" ? 0 : -1,
+    elementsMap,
+  );
+
+/** The reverse of `getGlobalPointAtRatio`. */
+const getFixedPointAt = (
+  shape: KladodrawBindableElement,
+  point: GlobalPoint,
+): FixedPoint => {
+  const center = pointFrom<GlobalPoint>(
+    shape.x + shape.width / 2,
+    shape.y + shape.height / 2,
+  );
+  const [x, y] = pointRotateRads(point, center, -shape.angle as Radians);
+  return [
+    (x - shape.x) / (shape.width || 1),
+    (y - shape.y) / (shape.height || 1),
+  ];
+};
+
+/**
+ * Keeps the place of an end on its shape, or takes it from where the end is now
+ * when it has none or was moved. A drawing from an older version has none.
+ */
+export const fixEndInPlace = (
+  element: KladodrawLinearElement,
+  binding: PointBinding | FixedPointBinding,
+  shape: KladodrawBindableElement,
+  startOrEnd: "start" | "end",
+  elementsMap: ElementsMap,
+): FixedPointBinding => {
+  const end = getEndPoint(element, startOrEnd, elementsMap);
+  if (
+    isFixedPointBinding(binding) &&
+    pointDistance(
+      end,
+      getGlobalPointAtRatio(binding.fixedPoint, shape),
+    ) < 1
+  ) {
+    return binding;
+  }
+  return { ...binding, fixedPoint: getFixedPointAt(shape, end) };
+};
+
+/** Attaches an end of a line or a simple arrow at the place where it is. */
+const attachEnd = (
+  element: NonDeleted<KladodrawLinearElement>,
+  shape: KladodrawBindableElement,
+  startOrEnd: "start" | "end",
+  elementsMap: NonDeletedSceneElementsMap,
+): FixedPointBinding => {
+  const field = startOrEnd === "start" ? "startBinding" : "endBinding";
+  const isLine = element.type === "line";
+  // An older version of the app places the end by focus and gap.
+  const binding = {
+    elementId: shape.id,
+    ...normalizePointBinding(
+      calculateFocusAndGap(element, shape, startOrEnd, elementsMap),
+      shape,
+    ),
+    // a line touches the edge, an arrow keeps its distance
+    ...(isLine ? { gap: LINE_BINDING_GAP } : {}),
+  };
+
+  const current = element[field];
+  if (current?.elementId === shape.id && isFixedPointBinding(current)) {
+    const kept = fixEndInPlace(element, current, shape, startOrEnd, elementsMap);
+    if (kept === current) {
+      return { ...binding, fixedPoint: current.fixedPoint };
+    }
+  }
+
+  if (isLine) {
+    const point = updateBoundPoint(element, field, binding, shape, elementsMap);
+    if (point) {
+      LinearElementEditor.movePoints(element, [
+        { index: startOrEnd === "start" ? 0 : element.points.length - 1, point },
+      ]);
+    }
+  }
+  return fixEndInPlace(element, binding, shape, startOrEnd, elementsMap);
+};
+
+/** Attaches the ends that are at a shape now, or detaches both. */
+export const setAttachToShapes = (
+  element: NonDeleted<KladodrawLinearElement>,
+  attach: boolean,
+  scene: Scene,
+  zoom: AppState["zoom"],
+) => {
+  mutateElement(element, { attachToShapes: attach });
+  attachEndsInPlace(element, scene, zoom);
+};
+
+export const attachEndsInPlace = (
+  element: NonDeleted<KladodrawLinearElement>,
+  scene: Scene,
+  zoom: AppState["zoom"],
+) => {
+  const attach = isBindingElement(element);
+  const elementsMap = scene.getNonDeletedElementsMap();
+  const shapeAt = (startOrEnd: "start" | "end") =>
+    attach
+      ? getElligibleElementForBindingElement(
+          element,
+          startOrEnd,
+          elementsMap,
+          scene.getNonDeletedElements(),
+          zoom,
+        )
+      : null;
+  bindOrUnbindLinearElement(
+    element,
+    shapeAt("start"),
+    shapeAt("end"),
+    elementsMap,
+    scene,
+  );
 };
 
 // Don't bind both ends of a simple segment
@@ -773,16 +912,18 @@ export const updateBoundElements = (
       endBounds = getElementBounds(endBindingElement, elementsMap);
     }
 
+    // the distance of a line to the edge never scales
+    const scaledSize = element.type === "line" ? undefined : newSize;
     const bindings = {
       startBinding: maybeCalculateNewGapWhenScaling(
         changedElement,
         element.startBinding,
-        newSize,
+        scaledSize,
       ),
       endBinding: maybeCalculateNewGapWhenScaling(
         changedElement,
         element.endBinding,
-        newSize,
+        scaledSize,
       ),
     };
 
@@ -1235,6 +1376,17 @@ const updateBoundPoint = (
     );
   }
 
+  if (isFixedPointBinding(binding)) {
+    return LinearElementEditor.pointFromAbsoluteCoords(
+      linearElement,
+      getGlobalPointAtRatio(
+        binding.fixedPoint,
+        bindableElement,
+      ),
+      elementsMap,
+    );
+  }
+
   const adjacentPointIndex = edgePointIndex - direction;
   const adjacentPoint = LinearElementEditor.getPointAtIndexGlobalCoordinates(
     linearElement,
@@ -1544,7 +1696,7 @@ const newBoundElements = (
   nextBoundElements.push(
     ...elementsToAdd.map(
       (x) =>
-        ({ id: x.id, type: x.type } as
+        ({ id: x.id, type: isLinearElement(x) ? "arrow" : x.type } as
           | KladodrawArrowElement
           | KladodrawTextElement),
     ),
@@ -1933,7 +2085,7 @@ const bindableElementsVisitor = <T>(
     result.push(visit(elements.get(id), "containerId", id));
   }
 
-  if (isArrowElement(element)) {
+  if (isLinearElement(element)) {
     if (element.startBinding) {
       const id = element.startBinding.elementId;
       result.push(visit(elements.get(id), "startBinding", id));
@@ -2033,7 +2185,7 @@ export class BoundElement {
           return;
         }
 
-        if (isArrowElement(boundElement)) {
+        if (isLinearElement(boundElement)) {
           // rebind if not found!
           updateElementWith(bindableElement, {
             boundElements: newBoundElements(
@@ -2177,9 +2329,13 @@ export class BindableElement {
 export const getGlobalFixedPointForBindableElement = (
   fixedPointRatio: [number, number],
   element: KladodrawBindableElement,
-): GlobalPoint => {
-  const [fixedX, fixedY] = normalizeFixedPoint(fixedPointRatio);
+): GlobalPoint =>
+  getGlobalPointAtRatio(normalizeFixedPoint(fixedPointRatio), element);
 
+const getGlobalPointAtRatio = (
+  [fixedX, fixedY]: FixedPoint,
+  element: KladodrawBindableElement,
+): GlobalPoint => {
   return pointRotateRads(
     pointFrom(
       element.x + element.width * fixedX,

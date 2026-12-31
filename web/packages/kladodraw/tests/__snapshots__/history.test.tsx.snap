@@ -197,7 +197,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "fillStyle": "solid",
   "frameId": null,
   "groupIds": [],
-  "height": "102.35417",
+  "height": 150,
   "id": "id172",
   "index": "a2",
   "isDeleted": false,
@@ -211,8 +211,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
       0,
     ],
     [
-      "101.77517",
-      "102.35417",
+      125,
+      150,
     ],
   ],
   "roughness": 1,
@@ -226,9 +226,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "strokeWidth": 2,
   "type": "arrow",
   "updated": 1,
-  "version": 40,
-  "width": "101.77517",
-  "x": "0.70711",
+  "version": 39,
+  "width": 125,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -294,22 +294,30 @@ History {
             "deleted": {
               "endBinding": {
                 "elementId": "id171",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": "0.00990",
                 "gap": 1,
               },
-              "height": "0.98586",
+              "height": 1,
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  "98.58579",
-                  "-0.98586",
+                  100,
+                  -1,
                 ],
               ],
               "startBinding": {
                 "elementId": "id170",
+                "fixedPoint": [
+                  1,
+                  "0.51000",
+                ],
                 "focus": "0.02970",
                 "gap": 1,
               },
@@ -317,22 +325,30 @@ History {
             "inserted": {
               "endBinding": {
                 "elementId": "id171",
+                "fixedPoint": [
+                  0,
+                  "0.51000",
+                ],
                 "focus": "-0.02000",
                 "gap": 1,
               },
-              "height": "0.00000",
+              "height": 0,
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  "98.58579",
-                  "0.00000",
+                  100,
+                  0,
                 ],
               ],
               "startBinding": {
                 "elementId": "id170",
+                "fixedPoint": [
+                  1,
+                  "0.51000",
+                ],
                 "focus": "0.02000",
                 "gap": 1,
               },
@@ -389,15 +405,15 @@ History {
                 "focus": 0,
                 "gap": 1,
               },
-              "height": "102.35417",
+              "height": 150,
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  "101.77517",
-                  "102.35417",
+                  125,
+                  150,
                 ],
               ],
               "startBinding": null,
@@ -406,26 +422,34 @@ History {
             "inserted": {
               "endBinding": {
                 "elementId": "id171",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": "0.00990",
                 "gap": 1,
               },
-              "height": "0.98586",
+              "height": 1,
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  "98.58579",
-                  "-0.98586",
+                  100,
+                  -1,
                 ],
               ],
               "startBinding": {
                 "elementId": "id170",
+                "fixedPoint": [
+                  1,
+                  "0.51000",
+                ],
                 "focus": "0.02970",
                 "gap": 1,
               },
-              "y": "0.99364",
+              "y": 1,
             },
           },
           "id175" => Delta {
@@ -737,7 +761,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "strokeWidth": 2,
   "type": "rectangle",
   "updated": 1,
-  "version": 9,
+  "version": 19,
   "width": 100,
   "x": 150,
   "y": -50,
@@ -769,7 +793,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "strokeWidth": 2,
   "type": "rectangle",
   "updated": 1,
-  "version": 9,
+  "version": 19,
   "width": 100,
   "x": 150,
   "y": -50,
@@ -817,9 +841,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "strokeWidth": 2,
   "type": "arrow",
   "updated": 1,
-  "version": 30,
-  "width": 50,
-  "x": 200,
+  "version": 39,
+  "width": 100,
+  "x": 250,
   "y": 0,
 }
 `;
@@ -846,28 +870,64 @@ History {
         "updated": Map {
           "id167" => Delta {
             "deleted": {
+              "endBinding": {
+                "elementId": "id166",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  50,
+                  -100,
                   0,
                 ],
               ],
+              "startBinding": {
+                "elementId": "id165",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
+                "focus": 0,
+                "gap": 1,
+              },
             },
             "inserted": {
+              "endBinding": {
+                "elementId": "id166",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "points": [
                 [
                   0,
                   0,
                 ],
                 [
-                  100,
+                  -100,
                   0,
                 ],
               ],
+              "startBinding": {
+                "elementId": "id165",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
+                "focus": 0,
+                "gap": 1,
+              },
             },
           },
         },
@@ -928,6 +988,10 @@ History {
             "inserted": {
               "endBinding": {
                 "elementId": "id166",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -937,12 +1001,16 @@ History {
                   0,
                 ],
                 [
-                  50,
+                  -100,
                   0,
                 ],
               ],
               "startBinding": {
                 "elementId": "id165",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -1238,7 +1306,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "fillStyle": "solid",
   "frameId": null,
   "groupIds": [],
-  "height": "1.30038",
+  "height": 50,
   "id": "id178",
   "index": "Zz",
   "isDeleted": false,
@@ -1252,8 +1320,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
       0,
     ],
     [
-      "98.58579",
-      "1.30038",
+      150,
+      50,
     ],
   ],
   "roughness": 1,
@@ -1276,8 +1344,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "type": "arrow",
   "updated": 1,
   "version": 11,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 150,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -1609,7 +1677,7 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "fillStyle": "solid",
   "frameId": null,
   "groupIds": [],
-  "height": "1.30038",
+  "height": 50,
   "id": "id181",
   "index": "a0",
   "isDeleted": false,
@@ -1623,8 +1691,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
       0,
     ],
     [
-      "98.58579",
-      "1.30038",
+      250,
+      -50,
     ],
   ],
   "roughness": 1,
@@ -1647,9 +1715,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "type": "arrow",
   "updated": 1,
   "version": 11,
-  "width": "98.58579",
-  "x": "0.70711",
-  "y": 0,
+  "width": 250,
+  "x": -50,
+  "y": 50,
 }
 `;
 
@@ -1767,7 +1835,7 @@ History {
               "fillStyle": "solid",
               "frameId": null,
               "groupIds": [],
-              "height": "11.27227",
+              "height": 50,
               "index": "a0",
               "isDeleted": false,
               "lastCommittedPoint": null,
@@ -1780,8 +1848,8 @@ History {
                   0,
                 ],
                 [
-                  "98.58579",
-                  "11.27227",
+                  250,
+                  -50,
                 ],
               ],
               "roughness": 1,
@@ -1802,9 +1870,9 @@ History {
               "strokeStyle": "solid",
               "strokeWidth": 2,
               "type": "arrow",
-              "width": "98.58579",
-              "x": "0.70711",
-              "y": 0,
+              "width": 250,
+              "x": -50,
+              "y": 50,
             },
             "inserted": {
               "isDeleted": true,
@@ -2314,13 +2382,17 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id185",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
   "fillStyle": "solid",
   "frameId": null,
   "groupIds": [],
-  "height": "374.05754",
+  "height": 450,
   "id": "id186",
   "index": "a2",
   "isDeleted": false,
@@ -2334,8 +2406,8 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
       0,
     ],
     [
-      "502.78936",
-      "-374.05754",
+      500,
+      -450,
     ],
   ],
   "roughness": 1,
@@ -2345,6 +2417,10 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id184",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -2354,9 +2430,9 @@ exports[`history > multiplayer undo/redo > conflicts in arrows and their bindabl
   "type": "arrow",
   "updated": 1,
   "version": 10,
-  "width": "502.78936",
-  "x": "-0.83465",
-  "y": "-36.58211",
+  "width": 500,
+  "x": 0,
+  "y": 0,
 }
 `;
 
@@ -2474,6 +2550,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id185",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -2504,6 +2584,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id184",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -15110,6 +15194,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id58",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -15130,7 +15218,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
       0,
     ],
     [
-      "98.58579",
+      100,
       0,
     ],
   ],
@@ -15141,6 +15229,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id56",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -15150,8 +15242,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "type": "arrow",
   "updated": 1,
   "version": 10,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 100,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -15183,6 +15275,15 @@ History {
         "removed": Map {
           "id61" => Delta {
             "deleted": {
+              "endBinding": {
+                "elementId": "id58",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "isDeleted": false,
               "points": [
                 [
@@ -15194,8 +15295,26 @@ History {
                   0,
                 ],
               ],
+              "startBinding": {
+                "elementId": "id56",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
+                "focus": 0,
+                "gap": 1,
+              },
             },
             "inserted": {
+              "endBinding": {
+                "elementId": "id58",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "isDeleted": true,
               "points": [
                 [
@@ -15207,6 +15326,15 @@ History {
                   0,
                 ],
               ],
+              "startBinding": {
+                "elementId": "id56",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
+                "focus": 0,
+                "gap": 1,
+              },
             },
           },
         },
@@ -15479,6 +15607,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id58",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -15509,6 +15641,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id56",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -15805,6 +15941,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id52",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -15825,7 +15965,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
       0,
     ],
     [
-      "98.58579",
+      100,
       0,
     ],
   ],
@@ -15836,6 +15976,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id50",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -15845,8 +15989,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "type": "arrow",
   "updated": 1,
   "version": 10,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 100,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -16098,6 +16242,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id52",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -16128,6 +16276,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id50",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -16424,6 +16576,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id64",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -16444,7 +16600,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
       0,
     ],
     [
-      "98.58579",
+      100,
       0,
     ],
   ],
@@ -16455,6 +16611,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id62",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -16464,8 +16624,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "type": "arrow",
   "updated": 1,
   "version": 10,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 100,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -16717,6 +16877,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id64",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -16747,6 +16911,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id62",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -17041,6 +17209,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id70",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -17061,7 +17233,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
       0,
     ],
     [
-      "98.58579",
+      100,
       0,
     ],
   ],
@@ -17072,6 +17244,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id68",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -17081,8 +17257,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "type": "arrow",
   "updated": 1,
   "version": 10,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 100,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -17132,6 +17308,15 @@ History {
         "updated": Map {
           "id73" => Delta {
             "deleted": {
+              "endBinding": {
+                "elementId": "id70",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "points": [
                 [
                   0,
@@ -17144,11 +17329,24 @@ History {
               ],
               "startBinding": {
                 "elementId": "id68",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
             },
             "inserted": {
+              "endBinding": {
+                "elementId": "id70",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
+                "focus": -0,
+                "gap": 1,
+              },
               "points": [
                 [
                   0,
@@ -17404,6 +17602,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id70",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -17434,6 +17636,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id68",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -17754,6 +17960,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id77",
+    "fixedPoint": [
+      0,
+      "0.50000",
+    ],
     "focus": -0,
     "gap": 1,
   },
@@ -17774,7 +17984,7 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
       0,
     ],
     [
-      "98.58579",
+      100,
       0,
     ],
   ],
@@ -17785,6 +17995,10 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id75",
+    "fixedPoint": [
+      1,
+      "0.50000",
+    ],
     "focus": 0,
     "gap": 1,
   },
@@ -17794,8 +18008,8 @@ exports[`history > singleplayer undo/redo > should support bidirectional binding
   "type": "arrow",
   "updated": 1,
   "version": 11,
-  "width": "98.58579",
-  "x": "0.70711",
+  "width": 100,
+  "x": 0,
   "y": 0,
 }
 `;
@@ -17856,6 +18070,10 @@ History {
             "deleted": {
               "endBinding": {
                 "elementId": "id77",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -17871,6 +18089,10 @@ History {
               ],
               "startBinding": {
                 "elementId": "id75",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },
@@ -18132,6 +18354,10 @@ History {
               "endArrowhead": "arrow",
               "endBinding": {
                 "elementId": "id77",
+                "fixedPoint": [
+                  0,
+                  "0.50000",
+                ],
                 "focus": -0,
                 "gap": 1,
               },
@@ -18162,6 +18388,10 @@ History {
               "startArrowhead": null,
               "startBinding": {
                 "elementId": "id75",
+                "fixedPoint": [
+                  1,
+                  "0.50000",
+                ],
                 "focus": 0,
                 "gap": 1,
               },

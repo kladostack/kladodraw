@@ -153,6 +153,8 @@ const APP_STATE_STORAGE_CONF = (<
     export: false,
     server: false,
   },
+  currentItemKeepColors: { browser: true, export: false, server: false },
+  currentItemAttach: { browser: true, export: false, server: false },
   currentItemArrowType: {
     browser: true,
     export: false,

@@ -220,6 +220,8 @@ export const MIME_TYPES = {
   // kladodraw data
   kladodraw: "application/vnd.kladodraw+json",
   kladodrawlib: "application/vnd.kladodrawlib+json",
+  // a tool that is dragged from the toolbar
+  kladodrawTool: "application/vnd.kladodraw.tool",
   // image-encoded kladodraw data
   "kladodraw.svg": "image/svg+xml",
   "kladodraw.png": "image/png",

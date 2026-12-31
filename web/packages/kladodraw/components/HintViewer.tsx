@@ -10,6 +10,7 @@ import {
 import { getShortcutKey } from "../utils";
 import { isEraserActive } from "../appState";
 
+import { isDraggableTool } from "../scene/comparisons";
 import "./HintViewer.scss";
 import { isNodeInFlowchart } from "../element/flowchart";
 import { isGridModeEnabled } from "../snapping";
@@ -45,6 +46,17 @@ const getHints = ({
 
   if (isEraserActive(appState)) {
     return t("hints.eraserRevert");
+  }
+  if (app.props.addByDragOnly && !multiMode && !appState.editingTextElement) {
+    if (activeTool.type === "image") {
+      return t("hints.dragImage");
+    }
+    if (activeTool.type === "custom" && activeTool.customType === "icon") {
+      return t("hints.dragIcon");
+    }
+    if (isDraggableTool(activeTool.type)) {
+      return t("hints.addByDrag");
+    }
   }
   if (activeTool.type === "arrow" || activeTool.type === "line") {
     if (multiMode) {

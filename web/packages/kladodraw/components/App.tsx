@@ -1,6 +1,8 @@
 import React, { useContext } from "react";
 import { flushSync } from "react-dom";
 
+import { isDraggableTool } from "../scene/comparisons";
+import type { DraggableTool } from "../scene/comparisons";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 import rough from "roughjs/bin/rough";
 import clsx from "clsx";
@@ -123,6 +125,7 @@ import {
 } from "../element";
 import {
   bindOrUnbindLinearElement,
+  attachEndsInPlace,
   bindOrUnbindLinearElements,
   fixBindingsAfterDeletion,
   fixBindingsAfterDuplication,
@@ -150,7 +153,7 @@ import {
   hasBoundTextElement,
   isArrowElement,
   isBindingElement,
-  isBindingElementType,
+  isBindingTool,
   isBoundToContainer,
   isFrameLikeElement,
   isImageElement,
@@ -558,6 +561,15 @@ const gesture: Gesture = {
   initialDistance: null,
   initialScale: null,
 };
+
+/** The size of an element that is dragged from the toolbar. */
+const DROPPED_SIZE = {
+  rectangle: { width: 140, height: 80 },
+  diamond: { width: 140, height: 100 },
+  ellipse: { width: 140, height: 80 },
+  line: { width: 140, height: 0 },
+  arrow: { width: 140, height: 0 },
+} as const;
 
 class App extends React.Component<AppProps, AppState> {
   canvas: AppClassProperties["canvas"];
@@ -4681,7 +4693,7 @@ class App extends React.Component<AppProps, AppState> {
     if (!isLinearElementType(nextActiveTool.type)) {
       this.setState({ suggestedBindings: [] });
     }
-    if (nextActiveTool.type === "image") {
+    if (nextActiveTool.type === "image" && !this.props.addByDragOnly) {
       this.onImageAction({
         insertOnCanvasDirectly:
           (tool.type === "image" && tool.insertOnCanvasDirectly) ?? false,
@@ -5790,7 +5802,9 @@ class App extends React.Component<AppProps, AppState> {
       }
     }
 
-    if (isBindingElementType(this.state.activeTool.type)) {
+    if (
+      isBindingTool(this.state.activeTool.type, this.state.currentItemAttach)
+    ) {
       // Hovering with a selected tool or creating new linear element via click
       // and point
       const { newElement } = this.state;
@@ -6539,6 +6553,10 @@ class App extends React.Component<AppProps, AppState> {
         this.scene.getElement(this.state.pendingImageElementId);
 
       if (!pendingImageElement) {
+        if (this.props.addByDragOnly) {
+          const { x, y } = pointerDownState.origin;
+          this.selectElementAt(x, y);
+        }
         return;
       }
 
@@ -6564,6 +6582,12 @@ class App extends React.Component<AppProps, AppState> {
         pointerDownState,
       );
     } else if (this.state.activeTool.type === "custom") {
+      if (this.props.addByDragOnly) {
+        const { x, y } = pointerDownState.origin;
+        if (this.selectElementAt(x, y)) {
+          return;
+        }
+      }
       setCursorForShape(this.interactiveCanvas, this.state);
     } else if (
       this.state.activeTool.type === TOOL_TYPE.frame ||
@@ -7344,6 +7368,148 @@ class App extends React.Component<AppProps, AppState> {
     );
   }
 
+  private isClick = (
+    event: PointerEvent,
+    { origin }: PointerDownState,
+  ): boolean => {
+    const { x, y } = viewportCoordsToSceneCoords(event, this.state);
+    return (
+      pointDistance(pointFrom(x, y), pointFrom(origin.x, origin.y)) *
+        this.state.zoom.value <
+      DRAGGING_THRESHOLD
+    );
+  };
+
+  /** Selects what is at this place, to show its properties. */
+  private selectElementAt = (x: number, y: number): boolean => {
+    const element = this.getElementAtPosition(x, y);
+    if (!element) {
+      return false;
+    }
+    resetCursor(this.interactiveCanvas);
+    this.setState((prevState) => ({
+      activeTool: updateActiveTool(prevState, { type: "selection" }),
+      ...selectGroupsForSelectedElements(
+        {
+          editingGroupId: null,
+          selectedElementIds: { [element.id]: true },
+        },
+        this.scene.getNonDeletedElements(),
+        prevState,
+        this,
+      ),
+      selectedLinearElement: isLinearElement(element)
+        ? new LinearElementEditor(element)
+        : null,
+    }));
+    return true;
+  };
+
+  /** Drops the element that a click with a tool would have added. */
+  private replaceClickWithSelection = (
+    newElement: KladodrawNonSelectionElement,
+    { x, y }: { x: number; y: number },
+  ) => {
+    this.updateScene({
+      elements: this.scene
+        .getElementsIncludingDeleted()
+        .filter((element) => element.id !== newElement.id),
+      appState: {
+        newElement: null,
+        startBoundElement: null,
+        suggestedBindings: [],
+        activeTool: updateActiveTool(this.state, {
+          type: newElement.type as ToolType,
+        }),
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+    this.selectElementAt(x, y);
+  };
+
+  /** Adds an element of this type with a default size, centered at a place. */
+  private addDroppedTool = async (
+    tool: DraggableTool,
+    sceneX: number,
+    sceneY: number,
+  ) => {
+    if (tool === "image") {
+      const file = await fileOpen({
+        description: "Image",
+        extensions: Object.keys(
+          IMAGE_MIME_TYPES,
+        ) as (keyof typeof IMAGE_MIME_TYPES)[],
+      });
+      const image = this.createImageElement({ sceneX, sceneY });
+      this.insertImageElement(image, file);
+      this.initializeImageDimensions(image);
+      this.finishDroppedTool(image);
+      return;
+    }
+
+    const { width, height } = DROPPED_SIZE[tool];
+    const [x, y] = getGridPoint(
+      sceneX - width / 2,
+      sceneY - height / 2,
+      this.getEffectiveGridSize(),
+    );
+    const frame = this.getTopLayerFrameAtSceneCoords({ x: sceneX, y: sceneY });
+    const place = { x, y, frameId: frame ? frame.id : null };
+    if (tool === "line" || tool === "arrow") {
+      const element = this.newLinearElementFromState(tool, place);
+      this.scene.insertElement(element);
+      mutateElement(element, {
+        points: [
+          pointFrom<LocalPoint>(0, 0),
+          pointFrom<LocalPoint>(width, height),
+        ],
+      });
+      attachEndsInPlace(element, this.scene, this.state.zoom);
+      this.finishDroppedTool(element);
+      return;
+    }
+    const element = newElement({
+      type: tool,
+      ...this.getCurrentItemStyle(),
+      ...place,
+      width,
+      height,
+      roundness: this.getCurrentItemRoundness(tool),
+      locked: false,
+    });
+    this.scene.insertElement(element);
+    this.finishDroppedTool(element);
+  };
+
+  private finishDroppedTool = (element: KladodrawElement) => {
+    this.store.shouldCaptureIncrement();
+    resetCursor(this.interactiveCanvas);
+    this.setState((prevState) => ({
+      activeTool: updateActiveTool(prevState, { type: "selection" }),
+      selectedElementIds: makeNextSelectedElementIds(
+        { [element.id]: true },
+        prevState,
+      ),
+      selectedGroupIds: {},
+      editingGroupId: null,
+      selectedLinearElement: isLinearElement(element)
+        ? new LinearElementEditor(element)
+        : null,
+    }));
+    this.scene.triggerUpdate();
+    this.focusContainer();
+  };
+
+  private getCurrentItemStyle = () => ({
+    strokeColor: this.state.currentItemStrokeColor,
+    backgroundColor: this.state.currentItemBackgroundColor,
+    fillStyle: this.state.currentItemFillStyle,
+    strokeWidth: this.state.currentItemStrokeWidth,
+    strokeStyle: this.state.currentItemStrokeStyle,
+    roughness: this.state.currentItemRoughness,
+    opacity: this.state.currentItemOpacity,
+  });
+
   private handleTextOnPointerDown = (
     event: React.PointerEvent<HTMLElement>,
     pointerDownState: PointerDownState,
@@ -7590,6 +7756,59 @@ class App extends React.Component<AppProps, AppState> {
     return element;
   };
 
+  private newLinearElementFromState = (
+    elementType: KladodrawLinearElement["type"],
+    place: { x: number; y: number; frameId: string | null },
+  ): NonDeleted<KladodrawLinearElement> => {
+    /* If arrow is pre-arrowheads, it will have undefined for both start and end arrowheads.
+    If so, we want it to be null for start and "arrow" for end. If the linear item is not
+    an arrow, we want it to be null for both. Otherwise, we want it to use the
+    values from appState. */
+
+    const { currentItemStartArrowhead, currentItemEndArrowhead } = this.state;
+    const [startArrowhead, endArrowhead] =
+      elementType === "arrow"
+        ? [currentItemStartArrowhead, currentItemEndArrowhead]
+        : [null, null];
+
+    const element =
+      elementType === "arrow"
+        ? newArrowElement({
+            type: elementType,
+            ...place,
+            ...this.getCurrentItemStyle(),
+            roundness:
+              this.state.currentItemArrowType === ARROW_TYPE.round
+                ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+                : // note, roundness doesn't have any effect for elbow arrows,
+                  // but it's best to set it to null as well
+                  null,
+            startArrowhead,
+            endArrowhead,
+            locked: false,
+            elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
+            fixedSegments:
+              this.state.currentItemArrowType === ARROW_TYPE.elbow
+                ? []
+                : null,
+          })
+        : newLinearElement({
+            type: elementType,
+            ...place,
+            ...this.getCurrentItemStyle(),
+            roundness:
+              this.state.currentItemRoundness === "round"
+                ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
+                : null,
+            locked: false,
+          });
+    const attach = this.state.currentItemAttach?.[elementType];
+    if (attach !== undefined) {
+      mutateElement(element, { attachToShapes: attach }, false);
+    }
+    return element;
+  };
+
   private handleLinearElementOnPointerDown = (
     event: React.PointerEvent<HTMLElement>,
     elementType: KladodrawLinearElement["type"],
@@ -7667,64 +7886,11 @@ class App extends React.Component<AppProps, AppState> {
         y: gridY,
       });
 
-      /* If arrow is pre-arrowheads, it will have undefined for both start and end arrowheads.
-      If so, we want it to be null for start and "arrow" for end. If the linear item is not
-      an arrow, we want it to be null for both. Otherwise, we want it to use the
-      values from appState. */
-
-      const { currentItemStartArrowhead, currentItemEndArrowhead } = this.state;
-      const [startArrowhead, endArrowhead] =
-        elementType === "arrow"
-          ? [currentItemStartArrowhead, currentItemEndArrowhead]
-          : [null, null];
-
-      const element =
-        elementType === "arrow"
-          ? newArrowElement({
-              type: elementType,
-              x: gridX,
-              y: gridY,
-              strokeColor: this.state.currentItemStrokeColor,
-              backgroundColor: this.state.currentItemBackgroundColor,
-              fillStyle: this.state.currentItemFillStyle,
-              strokeWidth: this.state.currentItemStrokeWidth,
-              strokeStyle: this.state.currentItemStrokeStyle,
-              roughness: this.state.currentItemRoughness,
-              opacity: this.state.currentItemOpacity,
-              roundness:
-                this.state.currentItemArrowType === ARROW_TYPE.round
-                  ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
-                  : // note, roundness doesn't have any effect for elbow arrows,
-                    // but it's best to set it to null as well
-                    null,
-              startArrowhead,
-              endArrowhead,
-              locked: false,
-              frameId: topLayerFrame ? topLayerFrame.id : null,
-              elbowed: this.state.currentItemArrowType === ARROW_TYPE.elbow,
-              fixedSegments:
-                this.state.currentItemArrowType === ARROW_TYPE.elbow
-                  ? []
-                  : null,
-            })
-          : newLinearElement({
-              type: elementType,
-              x: gridX,
-              y: gridY,
-              strokeColor: this.state.currentItemStrokeColor,
-              backgroundColor: this.state.currentItemBackgroundColor,
-              fillStyle: this.state.currentItemFillStyle,
-              strokeWidth: this.state.currentItemStrokeWidth,
-              strokeStyle: this.state.currentItemStrokeStyle,
-              roughness: this.state.currentItemRoughness,
-              opacity: this.state.currentItemOpacity,
-              roundness:
-                this.state.currentItemRoundness === "round"
-                  ? { type: ROUNDNESS.PROPORTIONAL_RADIUS }
-                  : null,
-              locked: false,
-              frameId: topLayerFrame ? topLayerFrame.id : null,
-            });
+      const element = this.newLinearElementFromState(elementType, {
+        x: gridX,
+        y: gridY,
+        frameId: topLayerFrame ? topLayerFrame.id : null,
+      });
       this.setState((prevState) => {
         const nextSelectedElementIds = {
           ...prevState.selectedElementIds,
@@ -8936,6 +9102,18 @@ class App extends React.Component<AppProps, AppState> {
         pointerDownState,
         childEvent,
       );
+
+      if (
+        this.props.addByDragOnly &&
+        newElement &&
+        newElement.type !== "freedraw" &&
+        newElement.type !== "text" &&
+        !multiElement &&
+        this.isClick(childEvent, pointerDownState)
+      ) {
+        this.replaceClickWithSelection(newElement, pointerDownState.origin);
+        return;
+      }
 
       if (newElement?.type === "freedraw") {
         const pointerCoords = viewportCoordsToSceneCoords(
@@ -10205,6 +10383,27 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private handleAppOnDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    const tool = event.dataTransfer.getData(MIME_TYPES.kladodrawTool);
+    if (tool) {
+      const { x, y } = viewportCoordsToSceneCoords(event, this.state);
+      // not when it is dropped back on the toolbar or on a panel
+      if (
+        this.props.addByDragOnly &&
+        !this.state.viewModeEnabled &&
+        event.target instanceof HTMLCanvasElement &&
+        isDraggableTool(tool)
+      ) {
+        try {
+          await this.addDroppedTool(tool, x, y);
+        } catch (error: any) {
+          if (error.name !== "AbortError") {
+            this.setState({ errorMessage: error.message });
+          }
+        }
+      }
+      return;
+    }
+
     // must be retrieved first, in the same frame
     const { file, fileHandle } = await getFileFromEvent(event);
     const { x: sceneX, y: sceneY } = viewportCoordsToSceneCoords(

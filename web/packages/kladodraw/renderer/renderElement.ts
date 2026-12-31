@@ -1,3 +1,4 @@
+import { keepsColors } from "../element/typeChecks";
 import type {
   KladodrawElement,
   KladodrawTextElement,
@@ -90,7 +91,8 @@ const shouldResetImageFilter = (
     appState.theme === THEME.DARK &&
     isInitializedImageElement(element) &&
     !isPendingImageElement(element, renderConfig) &&
-    renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg
+    (keepsColors(element) ||
+      renderConfig.imageCache.get(element.fileId)?.mimeType !== MIME_TYPES.svg)
   );
 };
 

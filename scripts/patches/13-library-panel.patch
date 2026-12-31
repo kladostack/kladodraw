@@ -1,0 +1,186 @@
+diff --git a/kladodraw/components/DefaultSidebar.tsx b/kladodraw/components/DefaultSidebar.tsx
+--- a/kladodraw/components/DefaultSidebar.tsx
++++ b/kladodraw/components/DefaultSidebar.tsx
+@@ -7,6 +7,7 @@ import {
+ import { useTunnels } from "../context/tunnels";
+ import { useUIAppState } from "../context/ui-appState";
+ import type { MarkOptional, Merge } from "../utility-types";
++import { t } from "../i18n";
+ import { composeEventHandlers } from "../utils";
+ import { useKladodrawSetAppState } from "./App";
+ import { withInternalFallback } from "./hoc/withInternalFallback";
+@@ -55,12 +56,15 @@ export const DefaultSidebar = Object.assign(
+       className,
+       onDock,
+       docked,
++      showTitle,
+       ...rest
+     }: Merge<
+       MarkOptional<Omit<SidebarProps, "name">, "children">,
+       {
+         /** pass `false` to disable docking */
+         onDock?: SidebarProps["onDock"] | false;
++        /** Shows the name of the open tab in place of the buttons for tabs. */
++        showTitle?: boolean;
+       }
+     >) => {
+       const appState = useUIAppState();
+@@ -92,15 +96,21 @@ export const DefaultSidebar = Object.assign(
+         >
+           <Sidebar.Tabs>
+             <Sidebar.Header>
+-              <Sidebar.TabTriggers>
+-                <Sidebar.TabTrigger tab={CANVAS_SEARCH_TAB}>
+-                  {searchIcon}
+-                </Sidebar.TabTrigger>
+-                <Sidebar.TabTrigger tab={LIBRARY_SIDEBAR_TAB}>
+-                  {LibraryIcon}
+-                </Sidebar.TabTrigger>
+-                <DefaultSidebarTabTriggersTunnel.Out />
+-              </Sidebar.TabTriggers>
++              {showTitle ? (
++                <h2 className="sidebar__title">
++                  {isForceDocked ? t("search.title") : t("toolBar.library")}
++                </h2>
++              ) : (
++                <Sidebar.TabTriggers>
++                  <Sidebar.TabTrigger tab={CANVAS_SEARCH_TAB}>
++                    {searchIcon}
++                  </Sidebar.TabTrigger>
++                  <Sidebar.TabTrigger tab={LIBRARY_SIDEBAR_TAB}>
++                    {LibraryIcon}
++                  </Sidebar.TabTrigger>
++                  <DefaultSidebarTabTriggersTunnel.Out />
++                </Sidebar.TabTriggers>
++              )}
+             </Sidebar.Header>
+             <Sidebar.Tab tab={LIBRARY_SIDEBAR_TAB}>
+               <LibraryMenu />
+diff --git a/kladodraw/components/LibraryMenuItems.tsx b/kladodraw/components/LibraryMenuItems.tsx
+--- a/kladodraw/components/LibraryMenuItems.tsx
++++ b/kladodraw/components/LibraryMenuItems.tsx
+@@ -19,7 +19,6 @@ import Stack from "./Stack";
+ import { MIME_TYPES } from "../constants";
+ import Spinner from "./Spinner";
+ import { duplicateElements } from "../element/newElement";
+-import { LibraryMenuControlButtons } from "./LibraryMenuControlButtons";
+ import { LibraryDropdownMenu } from "./LibraryMenuHeaderContent";
+ import {
+   LibraryMenuSection,
+@@ -82,13 +81,6 @@ export default function LibraryMenuItems({
+     [libraryItems],
+   );
+ 
+-  const showBtn = !libraryItems.length && !pendingElements.length;
+-
+-  const isLibraryEmpty =
+-    !pendingElements.length &&
+-    !unpublishedItems.length &&
+-    !publishedItems.length;
+-
+   const [lastSelectedItem, setLastSelectedItem] = useState<
+     LibraryItem["id"] | null
+   >(null);
+@@ -208,21 +200,13 @@ export default function LibraryMenuItems({
+   return (
+     <div
+       className="library-menu-items-container"
+-      style={
+-        pendingElements.length ||
+-        unpublishedItems.length ||
+-        publishedItems.length
+-          ? { justifyContent: "flex-start" }
+-          : { borderBottom: 0 }
+-      }
++      style={{ justifyContent: "flex-start" }}
+     >
+-      {!isLibraryEmpty && (
+-        <LibraryDropdownMenu
+-          selectedItems={selectedItems}
+-          onSelectItems={onSelectItems}
+-          className="library-menu-dropdown-container--in-heading"
+-        />
+-      )}
++      <LibraryDropdownMenu
++        selectedItems={selectedItems}
++        onSelectItems={onSelectItems}
++        className="library-menu-dropdown-container--in-heading"
++      />
+       <Stack.Col
+         className="library-menu-items-container__items"
+         align="start"
+@@ -234,11 +218,9 @@ export default function LibraryMenuItems({
+         ref={libraryContainerRef}
+       >
+         <>
+-          {!isLibraryEmpty && (
+-            <div className="library-menu-items-container__header">
+-              {t("labels.personalLib")}
+-            </div>
+-          )}
++          <div className="library-menu-items-container__header">
++            {t("labels.personalLib")}
++          </div>
+           {isLoading && (
+             <div
+               style={{
+@@ -289,9 +271,7 @@ export default function LibraryMenuItems({
+         </>
+ 
+         <>
+-          {(publishedItems.length > 0 ||
+-            pendingElements.length > 0 ||
+-            unpublishedItems.length > 0) && (
++          {publishedItems.length > 0 && (
+             <div className="library-menu-items-container__header library-menu-items-container__header--excal">
+               {t("labels.kladodrawLib")}
+             </div>
+@@ -308,36 +288,8 @@ export default function LibraryMenuItems({
+                 svgCache={svgCache}
+               />
+             </LibraryMenuSectionGrid>
+-          ) : unpublishedItems.length > 0 ? (
+-            <div
+-              style={{
+-                margin: "1rem 0",
+-                display: "flex",
+-                flexDirection: "column",
+-                alignItems: "center",
+-                justifyContent: "center",
+-                width: "100%",
+-                fontSize: ".9rem",
+-              }}
+-            >
+-              {t("library.noItems")}
+-            </div>
+           ) : null}
+         </>
+-
+-        {showBtn && (
+-          <LibraryMenuControlButtons
+-            style={{ padding: "16px 0", width: "100%" }}
+-            id={id}
+-            libraryReturnUrl={libraryReturnUrl}
+-            theme={theme}
+-          >
+-            <LibraryDropdownMenu
+-              selectedItems={selectedItems}
+-              onSelectItems={onSelectItems}
+-            />
+-          </LibraryMenuControlButtons>
+-        )}
+       </Stack.Col>
+     </div>
+   );
+diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
+--- a/kladodraw/locales/en.json
++++ b/kladodraw/locales/en.json
+@@ -176,7 +176,7 @@
+   },
+   "library": {
+     "noItems": "No items added yet...",
+-    "hint_emptyLibrary": "Select an item on canvas to add it here, or install a library from the public repository, below.",
++    "hint_emptyLibrary": "Right-click a shape and choose Add to library to keep it here. Then drag it to any drawing.",
+     "hint_emptyPrivateLibrary": "Select an item on canvas to add it here."
+   },
+   "search": {

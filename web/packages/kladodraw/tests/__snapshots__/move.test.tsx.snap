@@ -190,13 +190,17 @@ exports[`move element > rectangles with binding arrow 7`] = `
   "endArrowhead": "arrow",
   "endBinding": {
     "elementId": "id1",
+    "fixedPoint": [
+      "-0.03333",
+      "0.43333",
+    ],
     "focus": "-0.46667",
     "gap": 10,
   },
   "fillStyle": "solid",
   "frameId": null,
   "groupIds": [],
-  "height": "87.29887",
+  "height": 82,
   "id": "id2",
   "index": "a2",
   "isDeleted": false,
@@ -210,8 +214,8 @@ exports[`move element > rectangles with binding arrow 7`] = `
       0,
     ],
     [
-      "86.85786",
-      "87.29887",
+      "81.00000",
+      82,
     ],
   ],
   "roughness": 1,
@@ -222,6 +226,10 @@ exports[`move element > rectangles with binding arrow 7`] = `
   "startArrowhead": null,
   "startBinding": {
     "elementId": "id0",
+    "fixedPoint": [
+      "1.10000",
+      "0.50000",
+    ],
     "focus": "-0.60000",
     "gap": 10,
   },
@@ -232,8 +240,8 @@ exports[`move element > rectangles with binding arrow 7`] = `
   "updated": 1,
   "version": 11,
   "versionNonce": 1051383431,
-  "width": "86.85786",
-  "x": "107.07107",
-  "y": "47.07107",
+  "width": "81.00000",
+  "x": "110.00000",
+  "y": 50,
 }
 `;

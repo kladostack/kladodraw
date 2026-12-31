@@ -73,6 +73,7 @@ func TestEveryAPICallNeedsTheToken(t *testing.T) {
 		{"GET", "/api/state"}, {"PATCH", "/api/settings"}, {"GET", "/api/folders"}, {"PUT", "/api/folder"},
 		{"GET", "/api/library"}, {"PUT", "/api/library"}, {"GET", "/api/drawings"}, {"GET", "/api/drawings/a.kladodraw"},
 		{"PUT", "/api/drawings/a.kladodraw"}, {"POST", "/api/drawings/a.kladodraw/rename"}, {"GET", "/api/unknown"},
+		{"GET", "/api/icons"}, {"GET", "/api/icons/a"}, {"PUT", "/api/icons/a"}, {"DELETE", "/api/icons/a"},
 	}
 	for _, call := range calls {
 		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.Token()} {
@@ -195,5 +196,35 @@ func TestMissingFolderIsReported(t *testing.T) {
 	b := &app{T: t, server: restarted, handler: restarted.Handler()}
 	if w := b.want(b.do("GET", "/api/state", ""), 200); !strings.Contains(w.Body.String(), `"savedFolder"`) {
 		t.Fatalf("state = %s", w.Body)
+	}
+}
+
+func TestIconSets(t *testing.T) {
+	a := start(t)
+	list := func(want string) {
+		t.Helper()
+		if got := strings.TrimSpace(a.want(a.do("GET", "/api/icons", ""), 200).Body.String()); got != want {
+			t.Fatalf("icon sets = %s, want %s", got, want)
+		}
+	}
+	list(`[]`)
+	a.want(a.do("GET", "/api/icons/shapes", ""), 404)
+	a.want(a.do("PUT", "/api/icons/shapes", `{"name":"Shapes"}`), 204)
+	list(`["shapes"]`)
+	a.want(a.do("PUT", "/api/icons/shapes", `{"name":`), 400)
+	if got := a.want(a.do("GET", "/api/icons/shapes", ""), 200).Body.String(); got != `{"name":"Shapes"}` {
+		t.Fatalf("icon set = %s", got)
+	}
+	a.want(a.do("DELETE", "/api/icons/shapes", ""), 204)
+	a.want(a.do("DELETE", "/api/icons/shapes", ""), 404)
+	list(`[]`)
+}
+
+func TestIconSetsStayInTheirFolder(t *testing.T) {
+	a := start(t)
+	for _, id := range []string{"..%2Fconfig", "..%5Cconfig", "a%2Fb", "A", "a.b", strings.Repeat("a", 65)} {
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			a.want(a.do(method, "/api/icons/"+id, `{}`), 400)
+		}
 	}
 }

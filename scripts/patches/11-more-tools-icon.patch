@@ -1,0 +1,40 @@
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -42,7 +42,7 @@ import {
+ import "./Actions.scss";
+ import DropdownMenu from "./dropdownMenu/DropdownMenu";
+ import {
+-  extraToolsIcon,
++  moreToolsIcon,
+   frameToolIcon,
+   laserPointerToolIcon,
+ } from "./icons";
+@@ -360,7 +360,7 @@ export const ShapesSwitcher = ({
+           onToggle={() => setIsExtraToolsMenuOpen(!isExtraToolsMenuOpen)}
+           title={t("toolBar.extraTools")}
+         >
+-          {extraToolsIcon}
++          {moreToolsIcon}
+         </DropdownMenu.Trigger>
+         <DropdownMenu.Content
+           onClickOutside={() => setIsExtraToolsMenuOpen(false)}
+diff --git a/kladodraw/components/icons.tsx b/kladodraw/components/icons.tsx
+--- a/kladodraw/components/icons.tsx
++++ b/kladodraw/components/icons.tsx
+@@ -1765,6 +1765,15 @@ export const eyeDropperIcon = createIcon(
+   tablerIconProps,
+ );
+ 
++export const moreToolsIcon = createIcon(
++  <g fill="currentColor" stroke="none">
++    <circle cx="4.5" cy="12" r="2.5" />
++    <circle cx="12" cy="12" r="2.5" />
++    <circle cx="19.5" cy="12" r="2.5" />
++  </g>,
++  tablerIconProps,
++);
++
+ export const extraToolsIcon = createIcon(
+   <g strokeWidth={1.5}>
+     <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>

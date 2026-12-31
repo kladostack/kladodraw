@@ -7,6 +7,7 @@ import {
 import { useTunnels } from "../context/tunnels";
 import { useUIAppState } from "../context/ui-appState";
 import type { MarkOptional, Merge } from "../utility-types";
+import { t } from "../i18n";
 import { composeEventHandlers } from "../utils";
 import { useKladodrawSetAppState } from "./App";
 import { withInternalFallback } from "./hoc/withInternalFallback";
@@ -55,12 +56,15 @@ export const DefaultSidebar = Object.assign(
       className,
       onDock,
       docked,
+      showTitle,
       ...rest
     }: Merge<
       MarkOptional<Omit<SidebarProps, "name">, "children">,
       {
         /** pass `false` to disable docking */
         onDock?: SidebarProps["onDock"] | false;
+        /** Shows the name of the open tab in place of the buttons for tabs. */
+        showTitle?: boolean;
       }
     >) => {
       const appState = useUIAppState();
@@ -92,15 +96,21 @@ export const DefaultSidebar = Object.assign(
         >
           <Sidebar.Tabs>
             <Sidebar.Header>
-              <Sidebar.TabTriggers>
-                <Sidebar.TabTrigger tab={CANVAS_SEARCH_TAB}>
-                  {searchIcon}
-                </Sidebar.TabTrigger>
-                <Sidebar.TabTrigger tab={LIBRARY_SIDEBAR_TAB}>
-                  {LibraryIcon}
-                </Sidebar.TabTrigger>
-                <DefaultSidebarTabTriggersTunnel.Out />
-              </Sidebar.TabTriggers>
+              {showTitle ? (
+                <h2 className="sidebar__title">
+                  {isForceDocked ? t("search.title") : t("toolBar.library")}
+                </h2>
+              ) : (
+                <Sidebar.TabTriggers>
+                  <Sidebar.TabTrigger tab={CANVAS_SEARCH_TAB}>
+                    {searchIcon}
+                  </Sidebar.TabTrigger>
+                  <Sidebar.TabTrigger tab={LIBRARY_SIDEBAR_TAB}>
+                    {LibraryIcon}
+                  </Sidebar.TabTrigger>
+                  <DefaultSidebarTabTriggersTunnel.Out />
+                </Sidebar.TabTriggers>
+              )}
             </Sidebar.Header>
             <Sidebar.Tab tab={LIBRARY_SIDEBAR_TAB}>
               <LibraryMenu />

@@ -9,7 +9,9 @@ export const showSelectedShapeActions = (
   Boolean(
     !appState.viewModeEnabled &&
       appState.openDialog?.name !== "elementLinkSelector" &&
-      ((appState.activeTool.type !== "custom" &&
+      (((appState.activeTool.type !== "custom" ||
+        // an icon of the host app has properties like an image
+        appState.activeTool.customType === "icon") &&
         (appState.editingTextElement ||
           (appState.activeTool.type !== "selection" &&
             appState.activeTool.type !== "eraser" &&

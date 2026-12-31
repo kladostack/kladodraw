@@ -1,5 +1,5 @@
 import { ROUNDNESS } from "../constants";
-import type { ElementOrToolType } from "../types";
+import type { AppState, ElementOrToolType } from "../types";
 import type { MarkNonNullable } from "../utility-types";
 import { assertNever } from "../utils";
 import type { Bounds } from "./bounds";
@@ -132,15 +132,19 @@ export const isBindingElement = (
   return (
     element != null &&
     (!element.locked || includeLocked === true) &&
-    isBindingElementType(element.type)
+    attachesToShapes(element)
   );
 };
 
-export const isBindingElementType = (
-  elementType: ElementOrToolType,
-): boolean => {
-  return elementType === "arrow";
-};
+export const attachesToShapes = (element: KladodrawElement): boolean =>
+  isLinearElement(element) && (element.attachToShapes ?? true);
+
+/** Whether a new element of this tool attaches to shapes. */
+export const isBindingTool = (
+  tool: ElementOrToolType,
+  chosen: AppState["currentItemAttach"],
+): boolean =>
+  (tool === "arrow" || tool === "line") && (chosen?.[tool] ?? true);
 
 export const isBindableElement = (
   element: KladodrawElement | null | undefined,
@@ -336,3 +340,10 @@ export const isBounds = (box: unknown): box is Bounds =>
   typeof box[1] === "number" &&
   typeof box[2] === "number" &&
   typeof box[3] === "number";
+
+/**
+ * Whether an SVG image keeps its colors in the dark theme. It is saved in
+ * `customData`, which every version of the file format keeps.
+ */
+export const keepsColors = (element: KladodrawElement) =>
+  element.type === "image" && element.customData?.keepColors === true;

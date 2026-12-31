@@ -1,4 +1,4 @@
-// Package config keeps the settings and the shape library of this user.
+// Package config keeps the settings, the shape library, and the icon sets of this user.
 package config
 
 import (
@@ -8,6 +8,9 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
+	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/kladostack/kladodraw/internal/atomicfile"
@@ -16,6 +19,7 @@ import (
 const (
 	settingsFile = "config.json"
 	libraryFile  = "library.json"
+	iconsFolder  = "icons"
 )
 
 type Settings struct {
@@ -111,4 +115,63 @@ func (d *Dir) SaveLibrary(data []byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return atomicfile.Replace(d.root, libraryFile, data, 0o600)
+}
+
+// ErrIconSet reports an id that cannot name an icon set.
+var ErrIconSet = errors.New("invalid icon set")
+
+var iconSetID = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+
+func iconSetFile(id string) (string, error) {
+	if !iconSetID.MatchString(id) {
+		return "", ErrIconSet
+	}
+	return path.Join(iconsFolder, id+".json"), nil
+}
+
+// IconSets names the icon sets that the user loaded.
+func (d *Dir) IconSets() ([]string, error) {
+	ids := []string{}
+	entries, err := fs.ReadDir(d.root.FS(), iconsFolder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ids, nil
+	}
+	for _, entry := range entries {
+		id, isJSON := strings.CutSuffix(entry.Name(), ".json")
+		if isJSON && iconSetID.MatchString(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, err
+}
+
+func (d *Dir) IconSet(id string) ([]byte, error) {
+	file, err := iconSetFile(id)
+	if err != nil {
+		return nil, err
+	}
+	return d.root.ReadFile(file)
+}
+
+func (d *Dir) SaveIconSet(id string, data []byte) error {
+	file, err := iconSetFile(id)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.root.MkdirAll(iconsFolder, 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Replace(d.root, file, data, 0o600)
+}
+
+func (d *Dir) DeleteIconSet(id string) error {
+	file, err := iconSetFile(id)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.root.Remove(file)
 }

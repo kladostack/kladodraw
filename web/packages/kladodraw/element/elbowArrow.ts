@@ -1174,6 +1174,7 @@ const getElbowArrowData = (
   arrow: {
     x: number;
     y: number;
+    attachToShapes?: boolean;
     startBinding: FixedPointBinding | null;
     endBinding: FixedPointBinding | null;
     startArrowhead: Arrowhead | null;
@@ -1200,7 +1201,7 @@ const getElbowArrowData = (
 
   let hoveredStartElement = startElement;
   let hoveredEndElement = endElement;
-  if (options?.isDragging) {
+  if (options?.isDragging && arrow.attachToShapes !== false) {
     const elements = Array.from(elementsMap.values());
     hoveredStartElement =
       getHoveredElement(

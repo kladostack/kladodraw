@@ -21,10 +21,11 @@ browser page <- /api on 127.0.0.1 -> Go binary -> Store -> local folder
 main.go                    flags, start the server, open the browser
 internal/server/           page, API, session token, Host and Origin checks
 internal/store/            Store interface, and local/ for a folder
-internal/config/           settings and shape library of the user
+internal/config/           settings, shape library, and icon sets of the user
 internal/atomicfile/       writes that a crash cannot leave half done
 internal/platform/         browser, config folder, and drives by system
 web/src/                   the page: dialogs, editor, autosave, file format
+web/src/icons/             the icons panel, and reading icon files and ZIP files
 web/src/compat/            opens files of the original project
 web/packages/              the imported drawing engine, never edited by hand
 web/e2e/                   end-to-end tests against the real binary

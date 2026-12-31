@@ -1,3 +1,4 @@
+import { isImageElement, keepsColors } from "../element/typeChecks";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppClassProperties, AppState, Primitive } from "../types";
 import type { CaptureUpdateActionType } from "../store";
@@ -9,6 +10,7 @@ import {
 } from "../colors";
 import { trackEvent } from "../analytics";
 import { ButtonIconSelect } from "../components/ButtonIconSelect";
+import { CheckboxItem } from "../components/CheckboxItem";
 import { ColorPicker } from "../components/ColorPicker/ColorPicker";
 import { IconPicker } from "../components/IconPicker";
 import { FontPicker } from "../components/FontPicker/FontPicker";
@@ -74,7 +76,9 @@ import {
 import { mutateElement, newElementWith } from "../element/mutateElement";
 import { getBoundTextElement } from "../element/textElement";
 import {
+  attachesToShapes,
   isArrowElement,
+  isBindingTool,
   isBoundToContainer,
   isElbowArrow,
   isLinearElement,
@@ -116,6 +120,7 @@ import {
   bindPointToSnapToElementOutline,
   calculateFixedPointForElbowArrowBinding,
   getHoveredElementForBinding,
+  setAttachToShapes,
   updateBoundElements,
 } from "../element/binding";
 import { LinearElementEditor } from "../element/linearElementEditor";
@@ -1772,6 +1777,95 @@ export const actionChangeArrowType = register({
           onChange={(value) => updateData(value)}
         />
       </fieldset>
+    );
+  },
+});
+
+export const actionChangeAttachToShapes = register({
+  name: "changeAttachToShapes",
+  label: "labels.attachToShapes",
+  trackEvent: false,
+  perform: (elements, appState, value: boolean, app) => {
+    const selected = getSelectedElements(elements, appState).filter(
+      isLinearElement,
+    );
+    const { type: tool } = appState.activeTool;
+    const types = selected.length
+      ? selected.map(({ type }) => type)
+      : tool === "line" || tool === "arrow"
+      ? [tool]
+      : [];
+
+    selected.forEach((element) =>
+      setAttachToShapes(element, value, app.scene, appState.zoom),
+    );
+
+    return {
+      elements,
+      appState: {
+        ...appState,
+        currentItemAttach: {
+          ...appState.currentItemAttach,
+          ...Object.fromEntries(types.map((type) => [type, value])),
+        },
+      },
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  },
+  PanelComponent: ({ elements, appState, updateData }) => {
+    const selected = getSelectedElements(elements, appState).filter(
+      isLinearElement,
+    );
+    return (
+      <CheckboxItem
+        className="attach-to-shapes"
+        checked={
+          selected.length
+            ? selected.every(attachesToShapes)
+            : isBindingTool(
+                appState.activeTool.type,
+                appState.currentItemAttach,
+              )
+        }
+        onChange={(checked) => updateData(checked)}
+      >
+        {t("labels.attachToShapes")}
+      </CheckboxItem>
+    );
+  },
+});
+
+export const actionChangeKeepColors = register({
+  name: "changeKeepColors",
+  label: "labels.keepColors",
+  trackEvent: false,
+  perform: (elements, appState, value: boolean) => ({
+    elements: changeProperty(elements, appState, (element) =>
+      isImageElement(element)
+        ? newElementWith(element, {
+            customData: { ...element.customData, keepColors: value },
+          })
+        : element,
+    ),
+    appState: { ...appState, currentItemKeepColors: value },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  }),
+  PanelComponent: ({ elements, appState, updateData }) => {
+    const images = getSelectedElements(elements, appState).filter((element) =>
+      isImageElement(element),
+    );
+    return (
+      <CheckboxItem
+        className="attach-to-shapes"
+        checked={
+          images.length
+            ? images.every(keepsColors)
+            : !!appState.currentItemKeepColors
+        }
+        onChange={(checked) => updateData(checked)}
+      >
+        {t("labels.keepColors")}
+      </CheckboxItem>
     );
   },
 });
