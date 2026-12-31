@@ -167,6 +167,8 @@ describe("auto curve", () => {
     expect(isDisabled()).toBe(true);
     const { x, y, points } = line(id);
     mouse.reset();
+    // The app prefers an end to the resize handle beside it, once it is hovered.
+    mouse.moveTo(x + points[4][0], y + points[4][1]);
     mouse.downAt(x + points[4][0], y + points[4][1]);
     mouse.moveTo(350, 320);
     mouse.moveTo(400, 350);
@@ -179,6 +181,7 @@ describe("auto curve", () => {
     const { x, y, points } = line(id);
     const [fromX, fromY] = [x + points[index][0], y + points[index][1]];
     mouse.reset();
+    mouse.moveTo(fromX, fromY);
     mouse.downAt(fromX, fromY);
     mouse.moveTo(fromX + dx / 2, fromY + dy / 2);
     mouse.moveTo(fromX + dx, fromY + dy);

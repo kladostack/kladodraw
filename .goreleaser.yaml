@@ -1,0 +1,83 @@
+# Builds everything that a version tag publishes. Build the page first.
+# Try it without publishing: scripts/test-release.sh
+version: 2
+project_name: kladodraw
+dist: bin/release
+
+before:
+  hooks:
+    - test -f web/dist/index.html
+    # An empty value would build an app without Google Drive.
+    - sh -c 'test -n "$GOOGLE_CLIENT_ID" && test -n "$GOOGLE_CLIENT_SECRET"'
+
+builds:
+  - env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    # Without -trimpath, the binary would also list the Google client as a build setting.
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/kladostack/kladodraw/internal/update.Version={{ .Version }}
+      - -X github.com/kladostack/kladodraw/internal/google.clientID={{ .Env.GOOGLE_CLIENT_ID }}
+      - -X github.com/kladostack/kladodraw/internal/google.clientSecret={{ .Env.GOOGLE_CLIENT_SECRET }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# No version in the names, so that a link to the newest release stays the same.
+archives:
+  - name_template: "kladodraw_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, THIRD_PARTY_NOTICES.md]
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ .Version }}-snapshot"
+
+changelog:
+  use: github-native
+
+release:
+  prerelease: auto
+
+dockers_v2:
+  - images: [ghcr.io/kladostack/kladodraw]
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    extra_files: [LICENSE, THIRD_PARTY_NOTICES.md]
+    sbom: false
+    flags: [--provenance=false]
+    labels:
+      org.opencontainers.image.title: Kladodraw
+      org.opencontainers.image.description: Local-first drawing app with a hand-drawn look
+      org.opencontainers.image.source: https://github.com/kladostack/kladodraw
+      org.opencontainers.image.licenses: MIT
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+
+homebrew_casks:
+  - name: kladodraw
+    homepage: https://github.com/kladostack/kladodraw
+    description: Local-first drawing app with a hand-drawn look
+    # A trial version such as v1.0.0-rc.1 does not reach Homebrew.
+    skip_upload: auto
+    commit_author:
+      name: kladodraw-release
+      email: noreply@github.com
+    repository:
+      owner: kladostack
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    caveats: |
+      Start it with: kladodraw
+
+      The Mac version is not signed by Apple, so macOS may block it. If you trust
+      this download, allow it with:
+        xattr -d com.apple.quarantine "$(command -v kladodraw)"

@@ -29,7 +29,11 @@ func main() {
 		"content": func(v []string) any { return google.Content(v[0]) },
 		"find":    func(v []string) any { return google.Find(v[0]) },
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	address := "127.0.0.1:0"
+	if len(os.Args) > 1 {
+		address = os.Args[1]
+	}
+	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

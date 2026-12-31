@@ -246,3 +246,14 @@ func TestDisconnectKeepsChangesThatAreNowhereElse(t *testing.T) {
 		t.Fatal("the change is lost")
 	}
 }
+
+func TestGoogleSendsTheBrowserToThePublishedPort(t *testing.T) {
+	a := startWithGoogle(t)
+	var answer struct{ Link string }
+	a.server.hosts["localhost:9000"] = true
+	a.read(a.want(a.do("POST", "/api/google/sign-in", "{}", "Host", "localhost:9000"), 200), &answer)
+	link, err := url.Parse(answer.Link)
+	if err != nil || link.Query().Get("redirect_uri") != "http://127.0.0.1:9000/google/callback" {
+		t.Errorf("the sign-in returns to another address: %v", err)
+	}
+}

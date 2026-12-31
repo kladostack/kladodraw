@@ -26,6 +26,7 @@ internal/folderlock/       keeps two running copies from writing at once
 internal/config/           settings, shape library, icon sets, and backups of the user
 internal/atomicfile/       writes that a crash cannot leave half done
 internal/platform/         browser, config folder, and drives by system
+internal/update/           the version, and asking GitHub for a newer one
 web/src/                   the page: dialogs, editor, autosave, file format
 web/src/sync/              merging, and finding second files of sync tools
 web/src/icons/             the icons panel, and reading icon files and ZIP files
@@ -34,9 +35,14 @@ web/packages/              the imported drawing engine, never edited by hand
 web/e2e/                   end-to-end tests against the real binary
 web/notices.ts             builds THIRD_PARTY_NOTICES.md
 scripts/build.sh           builds the binary with Google Drive
+scripts/test-*.sh          tests for the image, the release build, and install.sh
 scripts/import-upstream.sh copies, renames, and patches the engine
 scripts/patches/           our changes to the engine
 scripts/licenses/          license texts that no package brings along
+install.sh                 installs a release on Linux and macOS
+Dockerfile                 the image, from a binary that is already built
+.goreleaser.yaml           everything that a version tag publishes
+.github/workflows/         tests for each pull request, and the release
 ```
 
 `web/dist` and `bin` are build output.
@@ -57,6 +63,9 @@ in the `web` folder. Run `npm ci` there first.
 | Page tests | `npm run test:app` |
 | Engine tests | `npm run test:engine` |
 | End-to-end tests | `npx playwright install --only-shell chromium` once, then `npm run test:e2e` |
+| Install script tests | `scripts/test-install.sh` |
+| Image tests, after the page | `scripts/test-image.sh`, with Docker or Podman |
+| Release build without publishing, after the page | `scripts/test-release.sh`. Needs GoReleaser |
 | Name and notice checks | `scripts/check-names.sh` and `scripts/check-notices.sh` |
 | Update the notices | `npm run notices` |
 | Import the engine again | `scripts/import-upstream.sh`, then `npm install` |
@@ -93,6 +102,8 @@ Every change to `web/packages` is a patch, because an import replaces the folder
 
 - Listen on `127.0.0.1` by default. Only the Docker image listens on every
   address, and its documented command publishes the port on `127.0.0.1`.
+- `--public-url` accepts an address of this machine only. Its port is used
+  in the start link and added to the allowed `Host` values.
 - Every API call needs the session token of the current run. Check `Host` and
   `Origin` too, because any website can send requests to localhost.
 - File access stays inside the folder the user chose. Open files through
@@ -107,6 +118,8 @@ Every change to `web/packages` is a patch, because an import replaces the folder
 - Without a common earlier version nobody knows what was deleted. Then keep every
   shape.
 - After a merge, attached lines end at the saved spot on their shape.
+- The image has no `/drawings` and no `/data`, so nobody saves work inside a
+  container that is deleted later. It does not start without a mounted `/data`.
 - Lock the folder between the version check and the write, because two copies of
   the app can run on it.
 - A file that cannot be read is reported and left as it is. Never overwrite it.
@@ -119,8 +132,12 @@ access and refresh tokens, the OAuth client secret, and the session token.
 - A secret never enters a log, a drawing, an error message, a test fixture, a
   doc, or a commit. The start link is the one place that shows the session token.
 - The refresh token is stored in the system keychain. Without a keychain it stays
-  in memory. Docker users may choose a token file with owner-only access.
-- The OAuth client id and secret are added at build time and never committed.
+  in memory. Docker users may choose a token file with `--google-token-file`. A
+  file that others can read is refused, and is never used without the flag.
+- The OAuth client id and secret are added at build time and never committed. They
+  can be read from the binary, which is expected for a Desktop app client. They
+  must not appear in a log, a build setting, or an image layer.
+- Tests in CI need no secret. Only the release job of a version tag gets one.
 - Do not open, print, or copy a secret value. Tests use obvious placeholders.
 - A secret found in the tree or the history is reported at once, without quoting
   it, and treated as exposed.
@@ -175,12 +192,17 @@ The git tag is the version, and the build reads it from there. Never write a
 release number into the code or the docs. An install command that pins a version
 uses `<version>`.
 
+A tag such as `v<version>` on `main` starts the release. A tag with a suffix, such
+as `-rc.1`, is a trial version. It does not become the newest one or reach
+Homebrew.
+
 ## Boundaries
 
 - Local folders and Google Drive implement one `Store` interface. The page and
   the merge code never ask which one is in use.
 - Code that differs by operating system sits behind a small interface. That
   covers opening the browser, the config folder, and the keychain.
+- GitHub actions are pinned to a commit, and base images to a digest.
 - The binary builds with `CGO_ENABLED=0` for Linux, macOS, and Windows, on amd64
   and arm64. Do not add a dependency that breaks this.
 - Our own code stays outside the imported engine. A needed change to the engine is

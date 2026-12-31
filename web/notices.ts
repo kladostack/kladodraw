@@ -33,6 +33,7 @@ const OTHER: Record<string, string> = {
   "go-dbus": "Go module github.com/godbus/dbus/v5, in the Linux builds",
   "go-wincred": "Go module github.com/danieljoos/wincred, in the Windows builds",
   "go-sys": "Go module golang.org/x/sys, in the Windows builds",
+  "ca-certificates": "Mozilla CA certificates, in the Docker image",
 };
 
 /** Some packages of one project publish without the license file of that project. */
