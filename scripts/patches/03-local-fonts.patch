@@ -1,0 +1,52 @@
+diff --git a/kladodraw/components/FontPicker/FontPickerList.tsx b/kladodraw/components/FontPicker/FontPickerList.tsx
+--- a/kladodraw/components/FontPicker/FontPickerList.tsx
++++ b/kladodraw/components/FontPicker/FontPickerList.tsx
+@@ -21,6 +21,7 @@ import { arrayToList, debounce, getFontFamilyString } from "../../utils";
+ import { t } from "../../i18n";
+ import { fontPickerKeyHandler } from "./keyboardNavHandlers";
+ import { Fonts } from "../../fonts";
++import { FONT_FAMILY } from "../../constants";
+ import type { ValueOf } from "../../utility-types";
+ import { FontFamilyNormalIcon } from "../icons";
+ 
+@@ -71,7 +72,10 @@ export const FontPickerList = React.memo(
+             const fontDescriptor = {
+               value: familyId,
+               icon: metadata.icon ?? FontFamilyNormalIcon,
+-              text: fontFaces[0]?.fontFace?.family ?? "Unknown",
++              text:
++                familyId === FONT_FAMILY.Excalifont
++                  ? "Hand-drawn"
++                  : fontFaces[0]?.fontFace?.family ?? "Unknown",
+             };
+ 
+             if (metadata.deprecated) {
+diff --git a/kladodraw/fonts/KladodrawFontFace.ts b/kladodraw/fonts/KladodrawFontFace.ts
+--- a/kladodraw/fonts/KladodrawFontFace.ts
++++ b/kladodraw/fonts/KladodrawFontFace.ts
+@@ -8,12 +8,6 @@ export class KladodrawFontFace {
+   public readonly urls: URL[] | DataURL[];
+   public readonly fontFace: FontFace;
+ 
+-  private static readonly ASSETS_FALLBACK_URL = `https://esm.sh/${
+-    import.meta.env.PKG_NAME
+-      ? `${import.meta.env.PKG_NAME}@${import.meta.env.PKG_VERSION}` // is provided during package build
+-      : "@kladodraw/kladodraw" // fallback to the latest package version (i.e. for app)
+-  }/dist/prod/`;
+-
+   constructor(family: string, uri: string, descriptors?: FontFaceDescriptors) {
+     this.urls = KladodrawFontFace.createUrls(uri);
+ 
+@@ -163,8 +157,10 @@ export class KladodrawFontFace {
+       });
+     }
+ 
+-    // fallback url for bundled fonts
+-    urls.push(new URL(assetUrl, KladodrawFontFace.ASSETS_FALLBACK_URL));
++    // fonts are only ever served by the app itself, never by a CDN
++    if (!urls.length) {
++      urls.push(new URL(assetUrl, this.normalizeBaseUrl("/")));
++    }
+ 
+     return urls;
+   }

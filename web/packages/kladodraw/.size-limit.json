@@ -1,0 +1,16 @@
+[
+  {
+    "path": "dist/kladodraw.production.min.js",
+    "limit": "340 kB"
+  },
+  {
+    "path": "dist/kladodraw-assets/locales",
+    "name": "dist/kladodraw-assets/locales",
+    "limit": "290 kB"
+  },
+  {
+    "path": "dist/kladodraw-assets/vendor-*.js",
+    "name": "dist/kladodraw-assets/vendor*.js",
+    "limit": "900 kB"
+  }
+]

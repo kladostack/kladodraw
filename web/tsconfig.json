@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noFallthroughCasesInSwitch": true,
+    "paths": {
+      "browser-fs-access": ["./node_modules/browser-fs-access/index.d.ts"],
+      "@kladodraw/compat": ["./src/compat/original-format.ts"],
+      "@kladodraw/laser-pointer": ["./packages/laser-pointer/src/index.ts"],
+      "@kladodraw/kladodraw": ["./packages/kladodraw/index.tsx"],
+      "@kladodraw/kladodraw/*": ["./packages/kladodraw/*"],
+      "@kladodraw/math": ["./packages/math/index.ts"],
+      "@kladodraw/math/*": ["./packages/math/*"],
+      "@kladodraw/utils": ["./packages/utils/index.ts"],
+      "@kladodraw/utils/*": ["./packages/utils/*"]
+    }
+  },
+  "include": ["src", "e2e", "*.ts", "packages/kladodraw/global.d.ts", "packages/kladodraw/css.d.ts", "packages/kladodraw/vite-env.d.ts"]
+}

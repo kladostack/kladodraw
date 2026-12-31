@@ -1,0 +1,39 @@
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -65,7 +65,6 @@ export const canChangeStrokeColor = (
+ 
+   return (
+     (hasStrokeColor(appState.activeTool.type) &&
+-      appState.activeTool.type !== "image" &&
+       commonSelectedType !== "image" &&
+       commonSelectedType !== "frame" &&
+       commonSelectedType !== "magicframe") ||
+diff --git a/kladodraw/data/json.ts b/kladodraw/data/json.ts
+--- a/kladodraw/data/json.ts
++++ b/kladodraw/data/json.ts
+@@ -116,7 +116,8 @@ export const isValidKladodrawData = (data?: {
+   appState?: any;
+ }): data is ImportedDataState => {
+   return (
+-    toCurrentName(data?.type) === EXPORT_DATA_TYPES.kladodraw &&
++    !!data &&
++    toCurrentName(data.type) === EXPORT_DATA_TYPES.kladodraw &&
+     (!data.elements ||
+       (Array.isArray(data.elements) &&
+         (!data.appState || typeof data.appState === "object")))
+diff --git a/kladodraw/hooks/useOutsideClick.ts b/kladodraw/hooks/useOutsideClick.ts
+--- a/kladodraw/hooks/useOutsideClick.ts
++++ b/kladodraw/hooks/useOutsideClick.ts
+@@ -30,7 +30,10 @@ export function useOutsideClick<T extends HTMLElement>(
+         return;
+       }
+ 
+-      const isInsideOverride = isInside?.(_event, ref.current);
++      const isInsideOverride = isInside?.(
++        _event as Event & { target: HTMLElement },
++        ref.current,
++      );
+ 
+       if (isInsideOverride === true) {
+         return;

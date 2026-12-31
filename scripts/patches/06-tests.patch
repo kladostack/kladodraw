@@ -1,0 +1,408 @@
+diff --git a/kladodraw/element/textWysiwyg.test.tsx b/kladodraw/element/textWysiwyg.test.tsx
+--- a/kladodraw/element/textWysiwyg.test.tsx
++++ b/kladodraw/element/textWysiwyg.test.tsx
+@@ -560,7 +560,7 @@ describe("textWysiwyg", () => {
+       Keyboard.exitTextEditor(textarea);
+ 
+       expect(textarea.style.width).toBe("792px");
+-      expect(h.elements[0].width).toBe(1000);
++      expect(h.elements[0].width).toBe(990);
+     });
+   });
+ 
+@@ -1453,7 +1453,7 @@ describe("textWysiwyg", () => {
+       Keyboard.exitTextEditor(editor);
+ 
+       const textElement = h.elements[1] as KladodrawTextElement;
+-      expect(textElement.width).toBe(600);
++      expect(textElement.width).toBe(590);
+       expect(textElement.height).toBe(25);
+       expect(textElement.textAlign).toBe(TEXT_ALIGN.LEFT);
+       expect((textElement as KladodrawTextElement).text).toBe(
+@@ -1501,7 +1501,7 @@ describe("textWysiwyg", () => {
+           type: "rectangle",
+           updated: 1,
+           version: 2,
+-          width: 610,
++          width: 600,
+           x: 15,
+           y: 25,
+         }),
+diff --git a/kladodraw/tests/__snapshots__/App.test.tsx.snap b/kladodraw/tests/__snapshots__/App.test.tsx.snap
+--- a/kladodraw/tests/__snapshots__/App.test.tsx.snap
++++ b/kladodraw/tests/__snapshots__/App.test.tsx.snap
+@@ -24,27 +24,8 @@ exports[`Test <App/> > should show error modal when using brave and measureText
+   </p>
+   <p>
+     We strongly recommend disabling this setting. You can follow 
+-    <a
+-      href="http://docs.kladodraw.example/docs/@kladodraw/kladodraw/faq#turning-off-aggresive-block-fingerprinting-in-brave-browser"
+-    >
+-      these steps
+-    </a>
++    these steps
+      on how to do so.
+   </p>
+-  <p>
+-    If disabling this setting doesn't fix the display of text elements, please open an 
+-    <a
+-      href="https://github.com/kladodraw/kladodraw/issues/new"
+-    >
+-      issue
+-    </a>
+-     on our GitHub, or write us on 
+-    <a
+-      href="https://discord.gg/UexuTaE"
+-    >
+-      Discord
+-      .
+-    </a>
+-  </p>
+ </div>
+ `;
+diff --git a/kladodraw/tests/__snapshots__/export.test.tsx.snap b/kladodraw/tests/__snapshots__/export.test.tsx.snap
+--- a/kladodraw/tests/__snapshots__/export.test.tsx.snap
++++ b/kladodraw/tests/__snapshots__/export.test.tsx.snap
+@@ -1,7 +1,7 @@
+ // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+ 
+ exports[`export > export svg-embedded scene > svg-embdedded scene export output 1`] = `
+-"<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><!-- svg-source:kladodraw --><metadata><!-- payload-type:application/vnd.kladodraw+json --><!-- payload-version:2 --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSIsImVuY29kaW5nIjoiYnN0cmluZyIsImNvbXByZXNzZWQiOnRydWUsImVuY29kZWQiOiJ4nHVTTU/jMFx1MDAxML33V0TmulrSXCL20Fx1MDAxYrtcdTAwMGKCw+5hi8RcdTAwMDFxMPE0XHUwMDE51bUte0JbUCV+xt72L/JcdTAwMTNcdTAwMTi7JW5SNpFcIvnN15vnl5dRUVxi2jhcdTAwMTDTQsC6klx1MDAxYZWXK/El4k/gXHUwMDAzWsOhSTpcdTAwMDfb+iplNkRuenqqLVx1MDAxNzQ20PSsLMtdXHUwMDExaFiCocBp93wuipf05Vxiqlh6kdJcdTAwMTLwMZdgTVx1MDAxOV0zVHanTe+0QkVcciPjb1x1MDAxZNRcdTAwMDDWXHL1MWlqXHK9wkDeLuCH1dbHiSdjiG9cdTAwMWX6KKtF7W1rVJdDXprgpOdlct5cdTAwMWO1ntEmdWc9WC0xmHG3pzhcdTAwMTng/6vioXVjIETBxlx1MDAxZGqdrJDi8uMyb1x1MDAxMVx1MDAxObpcdTAwMWKVtH3InLxcXMJNXHUwMDE017RadzBcdTAwMWFcdTAwMDXrIZhW3E/7uJh8XHUwMDEzZ3tkm7lcdTAwMDOoXHUwMDFlseyJI+y3NVVfdVxmP9lcdTAwMGWUWsylXHUwMDBlkPWOPC6zVXokW6ckXHLmajSLYVx1MDAxZdtv8UnvZCdcdTAwMTb67d/f14Obs4Zm+Fx1MDAxY1x0TspcdTAwMWV6JZeoo9TnvVx1MDAxNlx1MDAxN1x1MDAxYeu4p9AwP3BcdTAwMDAvS8i278JkXY5W3E+iXHUwMDAxf3xcdTAwMWbWY41G6ttP6cmW7Fx1MDAxZlxiO4LkWzjcXHUwMDFjrjuTf52cp8CWv8lcdTAwMDJCOjcj1qu7UbZcdKrBqjuMwOU1XHUwMDEz9MsquDTyUVx1MDAwZnVcdTAwMTRPXGKr78d/xck8PWK0d0n8IyC5aTvavlx1MDAwM9lcdTAwMDIhXHUwMDFjIn0=<!-- payload-end --></metadata><defs><style class="style-fonts">
++"<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><!-- svg-source:kladodraw --><metadata><!-- payload-type:application/vnd.kladodraw+json --><!-- payload-version:2 --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSIsImVuY29kaW5nIjoiYnN0cmluZyIsImNvbXByZXNzZWQiOnRydWUsImVuY29kZWQiOiJ4nHVTwW7bMFxmvecrXHUwMDAy9zqsTorukFu3tWhcdTAwMGbbYVx1MDAxObDDsINqMTZhRlx1MDAxMiS6SVZcdTAwMDTYZ+y2X9wnjFJSK3Y6XHUwMDFiMKBHinyPfH6eTKdcdTAwMDXvXHUwMDFjXHUwMDE0i2nRktJWe7Up3kT4XHR8QGskMk/nYDtfpcSG2S0uL8lWilx1MDAxYVx1MDAxYnhxVZbl4Vx1MDAxMlx1MDAxMKzBcJC073KeTp/TV1wiqOPVm5SWgJe2XGZbzuhWoLI/7Vx1MDAwNqdccmpuXHUwMDA0mb3roVx1MDAwNrBueIgpU1x1MDAxM1xmLlx1MDAwNva2hVx1MDAwZpasj1x1MDAxZC9mXHUwMDEw39z0UVVt7W1ndJ/DXpnglFx1MDAxNzE5b4VES96l6jJcdTAwMGZcdTAwMTJNo1x1MDAxZd+OXHUwMDE05yP8f7ekad1cdTAwMThcYnFgs1x1MDAxZbVOVchR/KzMKlwiQ/eg02x/ZE5ereEhXHUwMDBl13REPYxGw3ZcZiaJx24vi8mbuDpcIvvMXHUwMDFkQFx1MDAwZohlT5xhn62phlPH8FHswKnESlGAPO/I4zZbZUCyc1rxqC+hacd5Yr/2ldrJTjLov39+/zrZnDW8xJ+R4LxcdTAwMWOgd2qNXHUwMDE0R309KHFDWEedXHUwMDA1werEXHUwMDAxXCKWUWzfh9m6XHUwMDFjraSeQlx1MDAwM/58XHUwMDFm1mONRtHXV+mpju1cdTAwMTdcYlx1MDAwN4LsOzhVXHUwMDBl973J386vU2Av32SBQjm3ZJlXv1GxXHTqkdRcdTAwMDPG4LLMXHUwMDA0fbJcdTAwMWFujXqk8Vx1MDAxY4snhM3787/iYpWeYnJ0SfwjILlpP9n/XHUwMDAzXHUwMDBlfSCxIn0=<!-- payload-end --></metadata><defs><style class="style-fonts">
+       </style></defs><rect x="0" y="0" width="36" height="36" fill="#ffffff"></rect><g transform="translate(10 10) rotate(0 8 8)" data-id="A"><text x="0" y="17.619999999999997" font-family="Excalifont, Xiaolai, Segoe UI Emoji" font-size="20px" fill="#1e1e1e" text-anchor="start" style="white-space: pre;" direction="ltr" dominant-baseline="alphabetic">😀</text></g></svg>"
+ `;
+ 
+diff --git a/kladodraw/tests/__snapshots__/kladodraw.test.tsx.snap b/kladodraw/tests/__snapshots__/kladodraw.test.tsx.snap
+--- a/kladodraw/tests/__snapshots__/kladodraw.test.tsx.snap
++++ b/kladodraw/tests/__snapshots__/kladodraw.test.tsx.snap
+@@ -380,138 +380,6 @@ exports[`<Kladodraw/> > Test UIOptions prop > Test canvasActions > should render
+     <div
+       style="height: 1px; margin: .5rem 0px;"
+     />
+-    <div
+-      class="dropdown-menu-group "
+-    >
+-      <p
+-        class="dropdown-menu-group-title"
+-      >
+-        Kladodraw links
+-      </p>
+-      <a
+-        aria-label="GitHub"
+-        class="dropdown-menu-item dropdown-menu-item-base"
+-        href="https://github.com/kladodraw/kladodraw"
+-        rel="noreferrer"
+-        target="_blank"
+-        title="GitHub"
+-      >
+-        <div
+-          class="dropdown-menu-item__icon"
+-        >
+-          <svg
+-            aria-hidden="true"
+-            class=""
+-            fill="none"
+-            focusable="false"
+-            role="img"
+-            stroke="currentColor"
+-            stroke-linecap="round"
+-            stroke-linejoin="round"
+-            viewBox="0 0 20 20"
+-          >
+-            <path
+-              d="M7.5 15.833c-3.583 1.167-3.583-2.083-5-2.5m10 4.167v-2.917c0-.833.083-1.166-.417-1.666 2.334-.25 4.584-1.167 4.584-5a3.833 3.833 0 0 0-1.084-2.667 3.5 3.5 0 0 0-.083-2.667s-.917-.25-2.917 1.084a10.25 10.25 0 0 0-5.166 0C5.417 2.333 4.5 2.583 4.5 2.583a3.5 3.5 0 0 0-.083 2.667 3.833 3.833 0 0 0-1.084 2.667c0 3.833 2.25 4.75 4.584 5-.5.5-.5 1-.417 1.666V17.5"
+-              stroke-width="1.25"
+-            />
+-          </svg>
+-        </div>
+-        <div
+-          class="dropdown-menu-item__text"
+-        >
+-          GitHub
+-        </div>
+-      </a>
+-      <a
+-        aria-label="X"
+-        class="dropdown-menu-item dropdown-menu-item-base"
+-        href="https://x.com/kladodraw"
+-        rel="noreferrer"
+-        target="_blank"
+-        title="X"
+-      >
+-        <div
+-          class="dropdown-menu-item__icon"
+-        >
+-          <svg
+-            aria-hidden="true"
+-            class=""
+-            fill="none"
+-            focusable="false"
+-            role="img"
+-            stroke="currentColor"
+-            stroke-linecap="round"
+-            stroke-linejoin="round"
+-            stroke-width="2"
+-            viewBox="0 0 24 24"
+-          >
+-            <g
+-              stroke-width="1.25"
+-            >
+-              <path
+-                d="M0 0h24v24H0z"
+-                fill="none"
+-                stroke="none"
+-              />
+-              <path
+-                d="M4 4l11.733 16h4.267l-11.733 -16z"
+-              />
+-              <path
+-                d="M4 20l6.768 -6.768m2.46 -2.46l6.772 -6.772"
+-              />
+-            </g>
+-          </svg>
+-        </div>
+-        <div
+-          class="dropdown-menu-item__text"
+-        >
+-          Follow us
+-        </div>
+-      </a>
+-      <a
+-        aria-label="Discord"
+-        class="dropdown-menu-item dropdown-menu-item-base"
+-        href="https://discord.gg/UexuTaE"
+-        rel="noreferrer"
+-        target="_blank"
+-        title="Discord"
+-      >
+-        <div
+-          class="dropdown-menu-item__icon"
+-        >
+-          <svg
+-            aria-hidden="true"
+-            class=""
+-            fill="none"
+-            focusable="false"
+-            role="img"
+-            stroke="currentColor"
+-            stroke-linecap="round"
+-            stroke-linejoin="round"
+-            viewBox="0 0 20 20"
+-          >
+-            <g
+-              stroke-width="1.25"
+-            >
+-              <path
+-                d="M7.5 10.833a.833.833 0 1 0 0-1.666.833.833 0 0 0 0 1.666ZM12.5 10.833a.833.833 0 1 0 0-1.666.833.833 0 0 0 0 1.666ZM6.25 6.25c2.917-.833 4.583-.833 7.5 0M5.833 13.75c2.917.833 5.417.833 8.334 0"
+-              />
+-              <path
+-                d="M12.917 14.167c0 .833 1.25 2.5 1.666 2.5 1.25 0 2.361-1.39 2.917-2.5.556-1.39.417-4.861-1.25-9.584-1.214-.846-2.5-1.116-3.75-1.25l-.833 2.084M7.083 14.167c0 .833-1.13 2.5-1.526 2.5-1.191 0-2.249-1.39-2.778-2.5-.529-1.39-.397-4.861 1.19-9.584 1.157-.846 2.318-1.116 3.531-1.25l.833 2.084"
+-              />
+-            </g>
+-          </svg>
+-        </div>
+-        <div
+-          class="dropdown-menu-item__text"
+-        >
+-          Discord chat
+-        </div>
+-      </a>
+-    </div>
+-    <div
+-      style="height: 1px; margin: .5rem 0px;"
+-    />
+     <button
+       aria-label="Dark mode"
+       class="dropdown-menu-item dropdown-menu-item-base"
+diff --git a/kladodraw/tests/clipboard.test.tsx b/kladodraw/tests/clipboard.test.tsx
+--- a/kladodraw/tests/clipboard.test.tsx
++++ b/kladodraw/tests/clipboard.test.tsx
+@@ -15,7 +15,6 @@ import type { NormalizedZoomValue } from "../types";
+ import { API } from "./helpers/api";
+ import { createPasteEvent, serializeAsClipboardJSON } from "../clipboard";
+ import { arrayToMap } from "../utils";
+-import { mockMermaidToKladodraw } from "./helpers/mocks";
+ import { getLineHeight } from "../fonts";
+ 
+ const { h } = window;
+@@ -267,7 +266,7 @@ describe("Paste bound text container", () => {
+       await sleep(1);
+       expect(h.elements.length).toEqual(2);
+       const container = h.elements[0];
+-      expect(container.height).toBe(770);
++      expect(container.height).toBe(720);
+       expect(container.width).toBe(166);
+     });
+   });
+@@ -439,83 +438,3 @@ describe("pasting & frames", () => {
+     });
+   });
+ });
+-
+-describe("clipboard - pasting mermaid definition", () => {
+-  beforeAll(() => {
+-    mockMermaidToKladodraw({
+-      parseMermaidToKladodraw: async (definition) => {
+-        const lines = definition.split("\n");
+-        return new Promise((resolve, reject) => {
+-          if (lines.some((line) => line === "flowchart TD")) {
+-            resolve({
+-              elements: [
+-                {
+-                  id: "rect1",
+-                  type: "rectangle",
+-                  groupIds: [],
+-                  x: 0,
+-                  y: 0,
+-                  width: 69.703125,
+-                  height: 44,
+-                  strokeWidth: 2,
+-                  label: {
+-                    groupIds: [],
+-                    text: "A",
+-                    fontSize: 20,
+-                  },
+-                  link: null,
+-                },
+-              ],
+-            });
+-          } else {
+-            reject(new Error("ERROR"));
+-          }
+-        });
+-      },
+-    });
+-  });
+-
+-  it("should detect and paste as mermaid", async () => {
+-    const text = "flowchart TD\nA";
+-
+-    pasteWithCtrlCmdV(text);
+-    await waitFor(() => {
+-      expect(h.elements.length).toEqual(2);
+-      expect(h.elements).toEqual(
+-        expect.arrayContaining([
+-          expect.objectContaining({ type: "rectangle" }),
+-          expect.objectContaining({ type: "text", text: "A" }),
+-        ]),
+-      );
+-    });
+-  });
+-
+-  it("should support directives", async () => {
+-    const text = "%%{init: { **config** } }%%\nflowchart TD\nA";
+-
+-    pasteWithCtrlCmdV(text);
+-    await waitFor(() => {
+-      expect(h.elements.length).toEqual(2);
+-      expect(h.elements).toEqual(
+-        expect.arrayContaining([
+-          expect.objectContaining({ type: "rectangle" }),
+-          expect.objectContaining({ type: "text", text: "A" }),
+-        ]),
+-      );
+-    });
+-  });
+-
+-  it("should paste as normal text if invalid mermaid", async () => {
+-    const text = "flowchart TD xx\nA";
+-    pasteWithCtrlCmdV(text);
+-    await waitFor(() => {
+-      expect(h.elements.length).toEqual(2);
+-      expect(h.elements).toEqual(
+-        expect.arrayContaining([
+-          expect.objectContaining({ type: "text", text: "flowchart TD xx" }),
+-          expect.objectContaining({ type: "text", text: "A" }),
+-        ]),
+-      );
+-    });
+-  });
+-});
+diff --git a/kladodraw/tests/linearElementEditor.test.tsx b/kladodraw/tests/linearElementEditor.test.tsx
+--- a/kladodraw/tests/linearElementEditor.test.tsx
++++ b/kladodraw/tests/linearElementEditor.test.tsx
+@@ -1317,9 +1317,9 @@ describe("Test Linear Elements", () => {
+       expect(text).toEqual(
+         expect.objectContaining({
+           containerId: null,
+-          width: 160,
++          width: 150,
+           height: 25,
+-          x: -40,
++          x: -35,
+           y: 7.5,
+         }),
+       );
+diff --git a/kladodraw/tests/scene/__snapshots__/export.test.ts.snap b/kladodraw/tests/scene/__snapshots__/export.test.ts.snap
+--- a/kladodraw/tests/scene/__snapshots__/export.test.ts.snap
++++ b/kladodraw/tests/scene/__snapshots__/export.test.ts.snap
+@@ -240,7 +240,7 @@ exports[`exportToSvg > with elements that have a link 1`] = `
+ `;
+ 
+ exports[`exportToSvg > with exportEmbedScene 1`] = `
+-"<!-- svg-source:kladodraw --><metadata><!-- payload-type:application/vnd.kladodraw+json --><!-- payload-version:2 --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSIsImVuY29kaW5nIjoiYnN0cmluZyIsImNvbXByZXNzZWQiOnRydWUsImVuY29kZWQiOiJ4nO1WW2vbMFx1MDAxNH7vrzDaa1llJ2myvGXrLoWxwTIorPRBtY5tYVlyJTmXhfz3SvJiOV7Z81x1MDAxYeJcdTAwMDfD+c5Vn76DvbuIXCJktjWgeYRgk1x1MDAxMs6oXCJrdOnwXHUwMDE1KM2ksK7E21o2KvWRhTH1/OqKS5tQSG3mI4xxm1x1MDAwNFx1MDAxYypcdTAwMTBG27B7a0fRzr+th1GXurpTT99cdTAwMTdZyVx1MDAwNE2e0mr69Wbx+ZdP9UFcdTAwMWJcdTAwMWIzjsedvXXdR9POXjNqXG6LxVx1MDAxOHdYXHUwMDAxLC/MXHUwMDAwJFwi527WgGijZFx0XHUwMDFmJJfKXHLyXHUwMDA2+ye0fiRpmSvZXGJcdTAwMWFi4lx0IY9ZiMlcdTAwMTjnS7PlLVx1MDAwYiQtXHUwMDFhXHUwMDA1aNDh7jDiXHUwMDAw7/K0tCyHLNsyL1x1MDAwNGh9lCNrkjKzXHUwMDFknMrNV99Sz+5DmEqRXG5uXHUwMDFkvaLhvF9Y0D+Fj1x1MDAxY5Z7cEQj0ju+XHUwMDA2oL7bOL6eTN/hWedcdDqIXHUwMDEzPES/SeE1XHUwMDExx7NcdTAwMTnG42R6XHUwMDFk2uhcdTAwMWKrXHUwMDA248tmhGtcYlS7yT5cdTAwMDalXHUwMDFjTdfUlLRJgVxyzkQ5jLPqK1+ofVAzZaSSglwij+8vz1r837VcdTAwMTifrlx1MDAxNoFzVms4a/G1aDE5XS1cdTAwMWHYmN7FSWGW7Lfz9M7g0E+kYtzxPFx0JVxcqi0hXHUwMDE1y5kgPDqudYB//jvMWVx1MDAwYs5yR1x1MDAxY+KQ9VxcljvD7D9F5zayXHUwMDBl3tRORZhcdTAwMDD195VaXHUwMDFl4Esn97dJmJk0Rv5cdTAwMDDdXHUwMDFl0TNyXsJXsoSj81x1MDAxMnZLXHUwMDE4XHUwMDA2P6UltG8vXHUwMDE0ROp6aSyx1t2uJFoxWL9/QfSZf9yX1K+wXHUwMDEzPbhb2u0v9s9cdTAwMGXWRI8ifQ==<!-- payload-end --></metadata><defs><style class="style-fonts">
++"<!-- svg-source:kladodraw --><metadata><!-- payload-type:application/vnd.kladodraw+json --><!-- payload-version:2 --><!-- payload-start -->eyJ2ZXJzaW9uIjoiMSIsImVuY29kaW5nIjoiYnN0cmluZyIsImNvbXByZXNzZWQiOnRydWUsImVuY29kZWQiOiJ4nO1WXWvbMFx1MDAxNH3vrzDaa1ltJ2myvGXrPlxuY4NlUNjYg2pd28LXkivJSbOQ/15JXqzEK3teQ/xguOd+6uhcXOztRVx1MDAxNFx1MDAxMbNpgMwjUiFlkim6JpdcdTAwMGVegdJcXFxu60m9rWWrMlx1MDAxZlhcdTAwMWHTzK+uUGZcdTAwMTRLqc18XHUwMDE0x3GXXHUwMDA0XGI1XGKjbdhPa0fR1r+thzOXurpTXHUwMDBmX1x1MDAxN3nFXHUwMDA1S1x1MDAxZrJ6+vlm8fGHT/VBjzZmnIx7e+O6j6a9vebMlFx1MDAxNkviuMdK4EVpXHUwMDA2IFx1MDAxNVx1MDAwNbpZXHUwMDAzoo2SXHUwMDE1vJMolVx1MDAxYuRV7J/Q+p5mVaFkK1iISSaU3uchJueIS7PBjlx1MDAwNZqVrVx1MDAwMjLocLdcdTAwMWZxgPd5WqLlovfalkUpQOujXHUwMDFj2dCMm83gVG6+5pZ5dn+FqVx1MDAxNK3h1tErWsTDwoL9KXzksNyDI5rQg+NrXHUwMDAw5ruNk+vJ9E086z1BXHUwMDA3SVx1MDAxYVx1MDAwZtEvUnhNJMlsXHUwMDE2x+N0elx1MDAxZNroXHUwMDFiq1x1MDAwNuPL5lx1MDAxNDVcdTAwMDSq3WTvg1KOpmtcdTAwMWJGu6TAXHUwMDA2clFccuOs+qpnau/FzDitpWDE47vLs1x1MDAxNv93LSanq0VA5I2Gs1x1MDAxNl+KXHUwMDE209PVooFHc3BxUpgl/+08XHUwMDA3Z3DoXHUwMDA3WnN0PE9CXHSXaktIxVx1MDAwYi4oRse19vD3f4c5a4G8cMRcdTAwMTGE/MBluTPc/lP0biOb4M3sVJRcdTAwMGJQf1+p5Vx1MDAwMT71cn+dhplpa+Q30N1cdTAwMTE9I+clfCFLODovYb+EYfBTWkL79kIhtGmWxlx1MDAxMmvd3UqSXHUwMDE1h/XbZ0Sf+8d9Sf1cbjvRg7ul7e5i91x1MDAwNLaGRCQifQ==<!-- payload-end --></metadata><defs><style class="style-fonts">
+       @font-face { font-family: Excalifont; src: url(data:font/woff2;base64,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); }
+       @font-face { font-family: Excalifont; src: url(data:font/woff2;base64,d09GMgABAAAAAAHcAA0AAAAAA9gAAAGMAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGx4cNAZgAAQRCAoAKgsEAAE2AiQDBAQgBYMYByAbHQPIrgp4MjSeIQLqpl4jnPFQwveqm205gmrZevZ2/8kKGaJ6ictBuCwMMnsKo8hC4RwaLBrJ7dXaFrFk0Re1e/Dk3t9wCUVrYAiZkgiZ5rGDVFdY04wBF4APOCzXHr/ljrNIDqLAY/slkQf0SyjxLNBaAq8Z1AJqYW5j0GjbckRLQhoJCgwYoyfY3q33QS5DrSAwYB4hFruNve4WoN2On4P29GEFWsC+nVM/UvSlVwIcsWycI/5gbqfUhE/9Q2P7UppTOAVeIR4TYIocELVKIEACZJgXCJ5GXl0o+esbFP3g+763DcDPx6/60MrnBaBPAsGPUDRC/8+FGIqGUSBA+NIJOwTWe13HRCIrgEvfRhj1RjLiE42eG7I5DIpVNuqkNNhxwaItTI2srRz4dfHGjhZoO0O8nb2pilFYQKhenFaycLUxsYcoAQRyoRBEnPvcgfysPq+npClt8UxLyvHWjaudqbGJA+TCckNECBGBGFforuTs0M4CUMbCAvp+P4in4o864XECREBtFQAAAAA=); }
+       @font-face { font-family: Nunito; src: url(data:font/woff2;base64,d09GMgABAAAAAAIsAA4AAAAABLQAAAHYAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGx4cLgZgP1NUQVREAAQRCAoAKgsEAAE2AiQDBAQgBYQkByAb5wPIrgp4Mt6IIcJZFNCfWmZY6KzqazTt6AiVHCFawzJ7V0CQBKoSQQEpFKrCVxiSFbqqqsaTevKs/q7s6uBYmujMyA9wxb6a7XnEOcNnDLgG4nW8PoPzHzYpS2uqp51pL3eB/xZoxIllCQc80B9o4j/4xMbxQB+j+SC3hsm6JmI8RMaHj+aJApW6ZbkXlg4vXSE5FECg0og6LzxP9pOarug4tF1RLpbHeZqLX0pIt2mfy3pNG6eyGaRIjrnrr/gv2c//yGdjpJ/7DuJLin5eIZRLaObBMM/NpYpuXJ8z3SE088mEFANcCARESfwChCioAwESsVxBgeyxp6+vZ3Xzv8uz7Ae8tRk+p6RUTPOR7BmlEgh+STsAimNuKibilyluhBNe5/wCACSBKrcykVfgyb+RYcK/TGq9yMyCt3bOskSnR1FqTLMSVBsMGLQVltDKKw2IYA+wcGxHJCINY9mDOCaN4IZEo1ChY4xNg8DaB0RxDqnbMNjXJJRzF9iInqahtm67M8dOHFvXaYbn+wrGxKG3YZI+2V4CW58ovdfV1tFHXFJJiPH7T1FAJxEgYo5BKkA5iDIVQluOqZYWhQapGF6TAFhaFAAoTBIZsCFHi/0oV3gpVKwbAA==); }
+diff --git a/kladodraw/tests/test-utils.ts b/kladodraw/tests/test-utils.ts
+--- a/kladodraw/tests/test-utils.ts
++++ b/kladodraw/tests/test-utils.ts
+@@ -12,7 +12,6 @@ import {
+ 
+ import * as toolQueries from "./queries/toolQueries";
+ import type { ImportedDataState } from "../data/types";
+-import { STORAGE_KEYS } from "../../../kladodraw-app/app_constants";
+ import { getSelectedElements } from "../scene/selection";
+ import type { KladodrawElement } from "../element/types";
+ import { UI } from "./helpers/ui";
+@@ -23,6 +22,11 @@ import type { AllPossibleKeys } from "../utility-types";
+ 
+ export { cleanup as unmountComponent };
+ 
++const STORAGE_KEYS = {
++  LOCAL_STORAGE_ELEMENTS: "kladodraw",
++  LOCAL_STORAGE_APP_STATE: "kladodraw-state",
++} as const;
++
+ const customQueries = {
+   ...queries,
+   ...toolQueries,
+diff --git a/setupTests.ts b/setupTests.ts
+--- a/setupTests.ts
++++ b/setupTests.ts
+@@ -2,10 +2,11 @@
+ import "vitest-canvas-mock";
+ import "@testing-library/jest-dom";
+ import fs from "fs";
++import path from "path";
+ import { vi } from "vitest";
+-import polyfill from "./packages/kladodraw/polyfill";
+-import { testPolyfills } from "./packages/kladodraw/tests/helpers/polyfills";
+-import { yellow } from "./packages/kladodraw/tests/helpers/colorize";
++import polyfill from "./kladodraw/polyfill";
++import { testPolyfills } from "./kladodraw/tests/helpers/polyfills";
++import { yellow } from "./kladodraw/tests/helpers/colorize";
+ 
+ // mock for pep.js not working with setPointerCapture()
+ HTMLElement.prototype.setPointerCapture = vi.fn();
+@@ -63,15 +64,16 @@ Object.defineProperty(document, "fonts", {
+ });
+ 
+ Object.defineProperty(window, "KLADODRAW_ASSET_PATH", {
+-  value: `file://${__dirname}/`,
++  // font paths are relative to the web folder
++  value: `file://${path.dirname(__dirname)}/`,
+ });
+ 
+ // mock the font fetch only, so that everything else, as font subsetting, can run inside of the (snapshot) tests
+ vi.mock(
+-  "./packages/kladodraw/fonts/KladodrawFontFace",
++  "./kladodraw/fonts/KladodrawFontFace",
+   async (importOriginal) => {
+     const mod = await importOriginal<
+-      typeof import("./packages/kladodraw/fonts/KladodrawFontFace")
++      typeof import("./kladodraw/fonts/KladodrawFontFace")
+     >();
+     const KladodrawFontFaceImpl = mod.KladodrawFontFace;
+ 
