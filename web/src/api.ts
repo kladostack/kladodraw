@@ -12,11 +12,36 @@ export interface AppState {
   theme: Theme | "";
   /** The folder of the last run, when it cannot be opened now. */
   savedFolder?: string;
+  storage: "folder" | "drive";
+  /** Where the drawings are, for the user. Empty when that has to be chosen. */
+  place: string;
+  placeId: string;
+}
+
+/** The connection to Google Drive. */
+export interface GoogleState {
+  available: boolean;
+  /** Empty when no account is connected. */
+  account: string;
+  remembered: boolean;
+  waiting: number;
+  problem?: string;
+  visit: { state: "waiting" | "done" | "failed"; message?: string; drawing?: string } | null;
+}
+
+/** How far saved changes got. An empty state means that nothing is left to do. */
+export type StorageState = "" | "waiting" | "offline" | "sign-in" | "full" | "no-access" | "failed";
+
+export interface StorageStatus {
+  state: StorageState;
+  readOnly: boolean;
 }
 
 export interface Drawing {
   name: string;
   modified: string;
+  /** Some changes are only on this computer. */
+  waiting?: boolean;
 }
 
 export interface Backup {
@@ -47,13 +72,19 @@ export const takeToken = () => {
   }
 };
 
+let place = "";
+/** Names the place of the open drawings, so that another window cannot swap it. */
+export const setPlace = (id: string) => {
+  place = id;
+};
+
 const request = async (method: string, path: string, options: { body?: string; headers?: Record<string, string> } = {}) => {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
       body: options.body,
-      headers: { ...options.headers, Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY) ?? ""}` },
+      headers: { ...options.headers, "X-Place": place, Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY) ?? ""}` },
     });
   } catch {
     throw new ApiError("offline", "Kladodraw is not running.");
@@ -69,6 +100,10 @@ const json = async <T>(method: string, path: string, value?: unknown): Promise<T
   (await request(method, path, { body: value === undefined ? undefined : JSON.stringify(value) })).json();
 
 const revisionOf = (response: Response) => response.headers.get("ETag") ?? "";
+const statusOf = (response: Response): StorageStatus => ({
+  state: (response.headers.get("X-State") ?? "") as StorageState,
+  readOnly: response.headers.has("X-Read-Only"),
+});
 const drawingPath = (name: string) => `/api/drawings/${encodeURIComponent(name)}`;
 
 export const api = {
@@ -77,12 +112,25 @@ export const api = {
     request("PATCH", "/api/settings", { body: JSON.stringify(change) }),
   folders: (path: string) => json<FolderList>("GET", `/api/folders?path=${encodeURIComponent(path)}`),
   chooseFolder: (path: string, create: boolean) => json<AppState>("PUT", "/api/folder", { path, create }),
+  google: () => json<GoogleState>("GET", "/api/google"),
+  signIn: async (pick: boolean) => (await json<{ link: string }>("POST", "/api/google/sign-in", { pick })).link,
+  useDrive: () => json<AppState>("POST", "/api/google/use"),
+  disconnect: (force: boolean) => json<AppState>("POST", "/api/google/disconnect", { force }),
   list: () => json<Drawing[]>("GET", "/api/drawings"),
   read: async (name: string) => {
     const response = await request("GET", drawingPath(name));
-    return { content: await response.text(), revision: revisionOf(response) };
+    return { content: await response.text(), revision: revisionOf(response), ...statusOf(response) };
   },
-  revision: async (name: string) => revisionOf(await request("GET", `${drawingPath(name)}/revision`)),
+  /** What replaced the version `known`. The base is null when that version is it. */
+  newer: (name: string, known: string) =>
+    json<{ content: string; revision: string; base: string | null }>(
+      "GET",
+      `${drawingPath(name)}/newer?known=${encodeURIComponent(known)}`,
+    ),
+  revision: async (name: string) => {
+    const response = await request("GET", `${drawingPath(name)}/revision`);
+    return { revision: revisionOf(response), ...statusOf(response) };
+  },
   remove: (name: string, base: string) => request("DELETE", drawingPath(name), { headers: { "If-Match": base } }),
   backups: (name: string) => json<Backup[]>("GET", `${drawingPath(name)}/backups`),
   backup: async (name: string, id: string) => (await request("GET", `${drawingPath(name)}/backups/${id}`)).text(),

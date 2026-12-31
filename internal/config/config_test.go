@@ -57,3 +57,36 @@ func TestUnreadableSettingsAreLeftAlone(t *testing.T) {
 		t.Fatalf("settings file was changed to %s", data)
 	}
 }
+
+func TestTheAccountStaysInItsFolder(t *testing.T) {
+	dir, path := openDir(t)
+	if data, err := dir.Account(); data != nil || err != nil {
+		t.Fatalf("account = %s, %v", data, err)
+	}
+	if err := dir.SaveAccount([]byte(`{"id":"1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := dir.Account(); string(data) != `{"id":"1"}` || err != nil {
+		t.Fatalf("account = %s, %v", data, err)
+	}
+	for _, account := range []string{"", "..", "a/b", `a\b`, "../../a"} {
+		if root, err := dir.OpenCopies(account); err == nil {
+			_ = root.Close()
+			t.Errorf("opened the copies of %q", account)
+		}
+	}
+	root, err := dir.OpenCopies("123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	if info, err := os.Stat(filepath.Join(path, "drive", "123")); err != nil || !info.IsDir() {
+		t.Fatal("the folder is missing")
+	}
+	if err := dir.RemoveAccount(); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := dir.Account(); data != nil {
+		t.Fatal("the account is still there")
+	}
+}

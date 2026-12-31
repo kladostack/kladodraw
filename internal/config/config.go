@@ -26,7 +26,14 @@ type Settings struct {
 	Folder      string `json:"folder"`
 	LastDrawing string `json:"lastDrawing"`
 	Theme       string `json:"theme"`
+	// Storage says where the drawings are, StorageDrive or the folder.
+	Storage string `json:"storage,omitempty"`
 }
+
+const (
+	StorageFolder = "folder"
+	StorageDrive  = "drive"
+)
 
 // Dir is the folder that holds the settings.
 type Dir struct {
@@ -100,6 +107,50 @@ func (d *Dir) Update(change func(*Settings)) error {
 	}
 	d.settings, d.raw = next, raw
 	return nil
+}
+
+const (
+	driveFolder = "drive"
+	accountFile = driveFolder + "/account.json"
+)
+
+var accountID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// Account returns the Google account that is connected, or nil.
+func (d *Dir) Account() ([]byte, error) {
+	data, err := d.root.ReadFile(accountFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// SaveAccount remembers the connected account. It holds no sign-in.
+func (d *Dir) SaveAccount(data []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.root.MkdirAll(driveFolder, 0o700); err != nil {
+		return err
+	}
+	return atomicfile.Replace(d.root, accountFile, data, 0o600)
+}
+
+func (d *Dir) RemoveAccount() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.root.Remove(accountFile)
+}
+
+// OpenCopies opens the folder for the offline copies of an account.
+func (d *Dir) OpenCopies(account string) (*os.Root, error) {
+	if !accountID.MatchString(account) {
+		return nil, errors.New("invalid account")
+	}
+	folder := path.Join(driveFolder, account)
+	if err := d.root.MkdirAll(folder, 0o700); err != nil {
+		return nil, err
+	}
+	return d.root.OpenRoot(folder)
 }
 
 // Library returns the saved shape library, or nil when there is none.

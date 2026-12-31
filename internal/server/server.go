@@ -40,8 +40,12 @@ type Server struct {
 
 	mu     sync.RWMutex
 	folder string
-	store  store.Store
-	close  func() error
+	local  *local.Store
+	drive  *connection
+	// driveProblem says why the connected Google Drive could not be opened.
+	driveProblem string
+	useDrive     bool
+	visit        *visit
 }
 
 // New prepares a server for the given port. The folder from the settings is
@@ -56,6 +60,8 @@ func New(page fs.FS, dir *config.Dir, port string) *Server {
 	if folder := dir.Settings().Folder; folder != "" {
 		_ = s.openFolder(folder) // the page asks for a folder when this fails
 	}
+	s.reopenDrive()
+	s.useDrive = dir.Settings().Storage == config.StorageDrive
 	return s
 }
 
@@ -65,10 +71,14 @@ func (s *Server) Token() string { return s.token }
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.close == nil {
-		return nil
+	var err error
+	if s.local != nil {
+		err = s.local.Close()
 	}
-	return s.close()
+	if s.drive != nil {
+		err = errors.Join(err, s.drive.store.Close())
+	}
+	return err
 }
 
 func (s *Server) openFolder(folder string) error {
@@ -79,14 +89,32 @@ func (s *Server) openFolder(folder string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Not closed at once, because another request may still be using it.
-	s.folder, s.store, s.close = folder, opened, opened.Close
+	s.folder, s.local = folder, opened
 	return nil
 }
 
-func (s *Server) current() (string, store.Store) {
+// place is where the drawings are now.
+type place struct {
+	// id changes with the place, so that a page of another one is noticed.
+	id    string
+	label string
+	store store.Store
+}
+
+func (s *Server) current() place {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.folder, s.store
+	switch {
+	case s.useDrive && s.drive != nil:
+		return place{placeID("drive", s.drive.session.Account.ID), "Google Drive, " + s.drive.session.Account.Email, s.drive.store}
+	case !s.useDrive && s.local != nil:
+		return place{placeID("folder", s.folder), s.folder, s.local}
+	}
+	return place{}
+}
+
+func placeID(kind, name string) string {
+	return string(store.RevisionOf([]byte(kind + "\x00" + name)))[:16]
 }
 
 func (s *Server) Handler() http.Handler {
@@ -95,6 +123,10 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PATCH /api/settings", s.patchSettings)
 	api.HandleFunc("GET /api/folders", s.listFolders)
 	api.HandleFunc("PUT /api/folder", s.chooseFolder)
+	api.HandleFunc("GET /api/google", s.getGoogle)
+	api.HandleFunc("POST /api/google/sign-in", s.startSignIn)
+	api.HandleFunc("POST /api/google/use", s.chooseDrive)
+	api.HandleFunc("POST /api/google/disconnect", s.disconnect)
 	api.HandleFunc("GET /api/library", s.getLibrary)
 	api.HandleFunc("PUT /api/library", s.putLibrary)
 	api.HandleFunc("GET /api/icons", s.listIconSets)
@@ -106,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("PUT /api/drawings/{name}", s.withStore(saveDrawing))
 	api.HandleFunc("DELETE /api/drawings/{name}", s.withStore(deleteDrawing))
 	api.HandleFunc("GET /api/drawings/{name}/revision", s.withStore(readRevision))
+	api.HandleFunc("GET /api/drawings/{name}/newer", s.withStore(readNewer))
 	api.HandleFunc("POST /api/drawings/{name}/rename", s.withStore(s.renameDrawing))
 	api.HandleFunc("GET /api/drawings/{name}/backups", s.withStore(s.listBackups))
 	api.HandleFunc("GET /api/drawings/{name}/backups/{id}", s.withStore(s.getBackup))
@@ -113,6 +146,10 @@ func (s *Server) Handler() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.requireToken(api))
+	// Google sends the browser here, so there is no session token. The secret
+	// state of the sign-in takes its place.
+	mux.HandleFunc("GET /google/callback", s.finishSignIn)
+	mux.HandleFunc("GET /google/done", s.showSignInResult)
 	mux.HandleFunc("/", s.servePage)
 	return s.requireLocal(mux)
 }
@@ -179,15 +216,24 @@ type state struct {
 	config.Settings
 	// SavedFolder is set when the folder from the last run cannot be opened.
 	SavedFolder string `json:"savedFolder,omitempty"`
+	// Place names where the drawings are, for the user.
+	Place   string `json:"place"`
+	PlaceID string `json:"placeId"`
 }
 
 func (s *Server) getState(w http.ResponseWriter, _ *http.Request) {
 	result := state{Settings: s.config.Settings()}
-	folder, _ := s.current()
+	s.mu.RLock()
+	folder := s.folder
+	s.mu.RUnlock()
 	if folder == "" {
 		result.SavedFolder = result.Folder
 	}
-	result.Folder = folder
+	now := s.current()
+	result.Folder, result.Place, result.PlaceID = folder, now.label, now.id
+	if result.Storage == "" {
+		result.Storage = config.StorageFolder
+	}
 	reply(w, http.StatusOK, result)
 }
 
@@ -260,25 +306,36 @@ func (s *Server) chooseFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.config.Update(func(settings *config.Settings) {
-		if settings.Folder != folder {
+		if settings.Folder != folder || settings.Storage == config.StorageDrive {
 			settings.Folder, settings.LastDrawing = folder, ""
+		}
+		if settings.Storage != "" {
+			settings.Storage = config.StorageFolder
 		}
 	})
 	if err != nil {
 		failWith(w, err)
 		return
 	}
+	s.mu.Lock()
+	s.useDrive = false
+	s.mu.Unlock()
 	s.getState(w, r)
 }
 
 func (s *Server) withStore(handle func(store.Store, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		_, drawings := s.current()
-		if drawings == nil {
+		now := s.current()
+		if now.store == nil {
 			fail(w, http.StatusConflict, "no-folder", "Choose a folder first.")
 			return
 		}
-		handle(drawings, w, r)
+		// The same name can be another drawing in another place.
+		if from := r.Header.Get("X-Place"); from != "" && from != now.id {
+			fail(w, http.StatusConflict, "place", "Another window changed where the drawings are kept. Load this page again.")
+			return
+		}
+		handle(now.store, w, r)
 	}
 }
 
@@ -299,7 +356,35 @@ func readDrawing(drawings store.Store, w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("ETag", quote(revision))
 	w.Header().Set("Content-Type", "application/json")
+	setStatus(w, drawings.Status(r.PathValue("name")))
 	_, _ = w.Write(data)
+}
+
+func setStatus(w http.ResponseWriter, status store.Status) {
+	w.Header().Set("X-State", string(status.State))
+	if status.ReadOnly {
+		w.Header().Set("X-Read-Only", "true")
+	}
+}
+
+// readNewer returns what replaced the version in "known", and what to compare
+// both with when the page cannot know that.
+func readNewer(drawings store.Store, w http.ResponseWriter, r *http.Request) {
+	newer, err := drawings.Newer(r.Context(), r.PathValue("name"), store.Revision(strings.Trim(r.URL.Query().Get("known"), `"`)))
+	if err != nil {
+		failWith(w, err)
+		return
+	}
+	answer := struct {
+		Content  string  `json:"content"`
+		Revision string  `json:"revision"`
+		Base     *string `json:"base"`
+	}{Content: string(newer.Content), Revision: quote(newer.Revision)}
+	if newer.Base != nil {
+		base := string(newer.Base)
+		answer.Base = &base
+	}
+	reply(w, http.StatusOK, answer)
 }
 
 // readRevision tells whether a drawing changed, without sending it.
@@ -310,6 +395,7 @@ func readRevision(drawings store.Store, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	w.Header().Set("ETag", quote(revision))
+	setStatus(w, drawings.Status(r.PathValue("name")))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -346,13 +432,14 @@ func (s *Server) renameDrawing(drawings store.Store, w http.ResponseWriter, r *h
 	if !decode(w, r, &request) {
 		return
 	}
+	place, before := drawings.Key(r.PathValue("name"))
 	if err := drawings.Rename(r.Context(), r.PathValue("name"), request.Name); err != nil {
 		failWith(w, err)
 		return
 	}
 	// The drawing has its new name already, so this cannot undo the rename.
-	folder, _ := s.current()
-	_ = s.config.MoveBackups(folder, r.PathValue("name"), request.Name)
+	_, after := drawings.Key(request.Name)
+	_ = s.config.MoveBackups(place, before, after)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -409,6 +496,9 @@ var failures = []failure{
 	{store.ErrExists, http.StatusConflict, "exists", "A drawing with this name already exists."},
 	{store.ErrChanged, http.StatusConflict, "changed", "The drawing was changed somewhere else."},
 	{store.ErrInvalidName, http.StatusBadRequest, "name", "This name cannot be used. Avoid the characters < > : \" / \\ | ? *"},
+	{store.ErrReadOnly, http.StatusForbidden, "read-only", "You may only view this drawing."},
+	{store.ErrOffline, http.StatusServiceUnavailable, "unreachable", "This needs a connection to Google Drive. Try again when you are online."},
+	{store.ErrSignIn, http.StatusConflict, "sign-in", "Sign in to Google Drive again first."},
 	{fs.ErrPermission, http.StatusForbidden, "permission", "The app has no permission to do this in the folder."},
 }
 
@@ -419,7 +509,7 @@ func failWith(w http.ResponseWriter, err error) {
 			return
 		}
 	}
-	fail(w, http.StatusInternalServerError, "failed", "The folder could not be read or written. Check that it is available and has free space.")
+	fail(w, http.StatusInternalServerError, "failed", "The drawing could not be read or written. Check that the storage is available and has free space.")
 }
 
 func fail(w http.ResponseWriter, status int, code, message string) {

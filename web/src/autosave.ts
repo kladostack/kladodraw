@@ -19,7 +19,7 @@ export type SaveStatus =
   | { kind: "saving" }
   /** Changes from somewhere else are in the drawing now, and all is saved. */
   | { kind: "merged" }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; code?: string }
   /** The file is gone or cannot be read. Saving waits until it is back. */
   | { kind: "blocked"; code: "not-found" | "unreadable"; message: string; unsaved: boolean };
 
@@ -54,7 +54,9 @@ interface Options<Scene> extends Version {
   fingerprint: (scene: Scene) => string;
   serialize: (scene: Scene) => string;
   write: (content: string, base: string) => Promise<string>;
-  read: () => Promise<Version>;
+  /** Reads what replaced the version `known`. It names a base when this copy of the
+   * page cannot know the last common version, as after working offline. */
+  readNewer: (known: string) => Promise<Version & { base: string | null }>;
   readRevision: () => Promise<string>;
   backup: (reason: BackupReason, content: string) => Promise<unknown>;
   /** Merges into what is open now. `base` is null when no common version is known. */
@@ -294,14 +296,15 @@ export class Autosave<Scene> {
 
   /** Merges the version in the file. Returns false when the user is busy now. */
   private async takeOutside(): Promise<boolean> {
-    const { content, revision } = await this.options.read();
+    const { content, revision, base: givenBase } = await this.options.readNewer(this.revision);
     if (this.stopped || revision === this.revision) {
       return true;
     }
     if (this.options.isBusy()) {
       return false;
     }
-    let outcome = this.options.merge(this.base, content);
+    const base = givenBase ?? this.base;
+    let outcome = this.options.merge(base, content);
     const { conflicts, settings, losesMine } = outcome;
     if ((conflicts || settings.length || losesMine) && this.backedUp !== revision) {
       if (conflicts || settings.length) {
@@ -315,13 +318,14 @@ export class Autosave<Scene> {
         return false;
       }
       // Something may have been drawn meanwhile.
-      outcome = this.options.merge(this.base, content);
+      outcome = this.options.merge(base, content);
     }
     this.scene = outcome.apply();
     this.revision = revision;
     this.base = content;
-    // An empty fingerprint never matches, so the result is saved.
-    this.saved = outcome.differsFromTheirs ? "" : this.options.fingerprint(this.scene);
+    // An empty fingerprint never matches, so the result is saved. With a given base
+    // the storage waits for the result, even when it equals the other version.
+    this.saved = outcome.differsFromTheirs || givenBase !== null ? "" : this.options.fingerprint(this.scene);
     this.hasMerged ||= outcome.differsFromMine;
     if (outcome.conflicts || outcome.settings.length) {
       this.options.onConflict({ conflicts: outcome.conflicts, settings: outcome.settings, isCopy: false });
@@ -343,7 +347,7 @@ export class Autosave<Scene> {
     if (code) {
       this.setStatus({ kind: "blocked", code, message, unsaved: this.hasChanges() });
     } else {
-      this.setStatus({ kind: "failed", message });
+      this.setStatus({ kind: "failed", message, code: error instanceof ApiError ? error.code : undefined });
       this.schedule(RETRY_DELAY);
     }
   }

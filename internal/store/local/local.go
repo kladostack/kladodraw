@@ -3,24 +3,18 @@ package local
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/kladostack/kladodraw/internal/atomicfile"
+	"github.com/kladostack/kladodraw/internal/folderlock"
 	"github.com/kladostack/kladodraw/internal/store"
 )
-
-const maxNameBytes = 200
 
 // Store is a folder. Every access goes through os.Root, so a name can never
 // lead outside of it.
@@ -70,7 +64,7 @@ func (s *Store) List(context.Context) ([]store.Drawing, error) {
 	}
 	drawings := []store.Drawing{}
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !isDrawing(entry.Name()) {
+		if !entry.Type().IsRegular() || !store.IsDrawing(entry.Name()) {
 			continue
 		}
 		info, err := entry.Info()
@@ -88,7 +82,7 @@ func (s *Store) Read(_ context.Context, name string) ([]byte, store.Revision, er
 	if err != nil {
 		return nil, "", err
 	}
-	return data, revisionOf(data), nil
+	return data, store.RevisionOf(data), nil
 }
 
 func (s *Store) Revision(ctx context.Context, name string) (store.Revision, error) {
@@ -112,12 +106,24 @@ func (s *Store) Revision(ctx context.Context, name string) (store.Revision, erro
 	return revision, err
 }
 
+// Newer has no base, because every version in the folder was read by the caller
+// or made elsewhere.
+func (s *Store) Newer(ctx context.Context, name string, _ store.Revision) (store.Newer, error) {
+	data, revision, err := s.Read(ctx, name)
+	return store.Newer{Content: data, Revision: revision}, err
+}
+
+// Status is always the same, because a save goes straight into the folder.
+func (s *Store) Status(string) store.Status { return store.Status{} }
+
+func (s *Store) Key(name string) (place, id string) { return s.root.Name(), name }
+
 // lock keeps other running copies of the app out between the version check and
 // the write. A folder that cannot be locked is used without it.
 func (s *Store) lock() (release func(), err error) {
 	s.mu.Lock()
 	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
-		unlock, busy := tryLock(s.root)
+		unlock, busy := folderlock.TryLock(s.root)
 		if !busy {
 			return func() {
 				if unlock != nil {
@@ -134,7 +140,7 @@ func (s *Store) lock() (release func(), err error) {
 }
 
 func (s *Store) Create(_ context.Context, name string, data []byte) (store.Revision, error) {
-	if !validNewName(name) {
+	if !store.ValidNewName(name) {
 		return "", store.ErrInvalidName
 	}
 	release, err := s.lock()
@@ -145,7 +151,7 @@ func (s *Store) Create(_ context.Context, name string, data []byte) (store.Revis
 	if err := atomicfile.Create(s.root, name, data, 0o644); err != nil {
 		return "", translate(err)
 	}
-	return revisionOf(data), nil
+	return store.RevisionOf(data), nil
 }
 
 func (s *Store) Write(_ context.Context, name string, data []byte, base store.Revision) (store.Revision, error) {
@@ -158,8 +164,8 @@ func (s *Store) Write(_ context.Context, name string, data []byte, base store.Re
 	if err != nil {
 		return "", err
 	}
-	next := revisionOf(data)
-	switch revisionOf(current) {
+	next := store.RevisionOf(data)
+	switch store.RevisionOf(current) {
 	case next: // a retry of a save that already worked
 		return next, nil
 	case base:
@@ -173,10 +179,10 @@ func (s *Store) Write(_ context.Context, name string, data []byte, base store.Re
 }
 
 func (s *Store) Rename(_ context.Context, from, to string) error {
-	if !isDrawing(from) {
+	if !store.IsDrawing(from) {
 		return store.ErrNotFound
 	}
-	if !validNewName(to) {
+	if !store.ValidNewName(to) {
 		return store.ErrInvalidName
 	}
 	release, err := s.lock()
@@ -197,7 +203,7 @@ func (s *Store) Delete(_ context.Context, name string, base store.Revision) erro
 	if err != nil {
 		return err
 	}
-	if revisionOf(current) != base {
+	if store.RevisionOf(current) != base {
 		return store.ErrChanged
 	}
 	return translate(s.root.Remove(name))
@@ -206,7 +212,7 @@ func (s *Store) Delete(_ context.Context, name string, base store.Revision) erro
 // stat describes a drawing. A link is not one, because the next save would
 // replace it by a plain file.
 func (s *Store) stat(name string) (fs.FileInfo, error) {
-	if !isDrawing(name) {
+	if !store.IsDrawing(name) {
 		return nil, store.ErrNotFound
 	}
 	info, err := s.root.Lstat(name)
@@ -233,11 +239,6 @@ func (s *Store) read(name string) ([]byte, fs.FileMode, error) {
 	return data, info.Mode().Perm(), err
 }
 
-func revisionOf(data []byte) store.Revision {
-	sum := sha256.Sum256(data)
-	return store.Revision(hex.EncodeToString(sum[:]))
-}
-
 func translate(err error) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -246,32 +247,4 @@ func translate(err error) error {
 		return store.ErrExists
 	}
 	return err
-}
-
-// isDrawing accepts every name that a drawing in the folder can have.
-func isDrawing(name string) bool {
-	return strings.HasSuffix(name, store.Extension) &&
-		!strings.HasPrefix(name, ".") &&
-		!strings.ContainsAny(name, `/\`)
-}
-
-// validNewName accepts names that work on Linux, macOS, and Windows, because a
-// folder may be synced between them.
-func validNewName(name string) bool {
-	title := strings.TrimSuffix(name, store.Extension)
-	if !isDrawing(name) || len(name) > maxNameBytes || !utf8.ValidString(name) ||
-		title != strings.TrimSpace(title) || strings.HasSuffix(title, ".") ||
-		strings.ContainsAny(title, `<>:"|?*`) || strings.ContainsFunc(title, unicode.IsControl) {
-		return false
-	}
-	device, _, _ := strings.Cut(strings.ToUpper(title), ".")
-	return !reservedOnWindows[device]
-}
-
-var reservedOnWindows = map[string]bool{
-	"CON": true, "PRN": true, "AUX": true, "NUL": true,
-	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
-	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
-	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
-	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
 }

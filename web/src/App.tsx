@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "./api";
+import { api, ApiError, setPlace } from "./api";
 import type { AppState, Theme } from "./api";
 import type { Autosave } from "./autosave";
 import { AboutDialog } from "./components/AboutDialog";
@@ -8,6 +8,9 @@ import { DrawingsDialog } from "./components/DrawingsDialog";
 import { Editor } from "./components/Editor";
 import type { MenuAction, OpenDrawing } from "./components/Editor";
 import { FolderDialog } from "./components/FolderDialog";
+import { DisconnectDialog } from "./components/DisconnectDialog";
+import { GoogleDialog } from "./components/GoogleDialog";
+import type { GoogleVisit } from "./components/GoogleDialog";
 import { Modal } from "./components/Modal";
 import { RenameDialog } from "./components/RenameDialog";
 import { ORIGINAL_EXTENSIONS } from "./compat/original-format";
@@ -16,7 +19,8 @@ import type { Scene } from "./drawing";
 import { createUnder, nameOf, titleFromFile, titleOf } from "./names";
 
 type Dialog =
-  | { kind: "folder" | "drawings" | "link" | "backups" | "about" }
+  | { kind: "folder" | "drawings" | "link" | "backups" | "about" | "disconnect" }
+  | { kind: "google"; visit: GoogleVisit; tab: Window | null }
   | { kind: "rename"; name: string }
   | { kind: "message"; title: string; text: string };
 
@@ -63,9 +67,9 @@ export const App = () => {
 
   const load = useCallback(
     async (name: string) => {
-      const { content, revision } = await api.read(name);
+      const { content, revision, state: stored, readOnly } = await api.read(name);
       const parsed = parseDrawing(content);
-      show({ id: nextId++, name, revision, content, parsed });
+      show({ id: nextId++, name, revision, content, parsed, status: { state: stored, readOnly } });
       setDialog(null);
       await api.updateSettings({ lastDrawing: name });
     },
@@ -88,6 +92,13 @@ export const App = () => {
     [load, settle],
   );
 
+  const keepCopy = useCallback(async () => {
+    const content = autosave.current?.content();
+    if (content) {
+      await load((await createUnder(`${titleOf(drawingRef.current!.name)} copy`, content)).name);
+    }
+  }, [load]);
+
   const importFile = useCallback(
     async (file: File) => createFrom(titleFromFile(file.name), await importDrawing(file)),
     [createFrom],
@@ -95,8 +106,12 @@ export const App = () => {
 
   const enter = useCallback(
     async (next: AppState) => {
+      // The open drawing belongs to the old place, so it must not save to the new one.
+      autosave.current?.stop();
+      show(null);
+      setPlace(next.placeId);
       setState(next);
-      if (!next.folder) {
+      if (!next.place) {
         setDialog({ kind: "folder" });
         return;
       }
@@ -109,7 +124,6 @@ export const App = () => {
           report(error);
         }
       }
-      show(null);
       setDialog((shown) => shown?.kind === "message" ? shown : { kind: "drawings" });
     },
     [load, report, show],
@@ -148,11 +162,29 @@ export const App = () => {
         rename: () => setDialog({ kind: "rename", name: drawingRef.current!.name }),
         new: () => void createFrom("Untitled", EMPTY_DRAWING).catch(report),
         import: () => void pickFile().then(importFile).catch(report),
+        copy: () => void keepCopy().catch(report),
       };
       actions[action]();
     },
-    [createFrom, importFile, report],
+    [createFrom, importFile, keepCopy, report],
   );
+
+  /** Call it from a click, or the browser blocks the new tab. */
+  const visitGoogle = useCallback(
+    (visit: GoogleVisit) => setDialog({ kind: "google", visit, tab: window.open("about:blank") }),
+    [],
+  );
+
+  const leaveGoogle = async (visit: GoogleVisit, name?: string) => {
+    if (visit === "connect") {
+      await settle();
+      await enter(await api.useDrive());
+    } else if (visit === "pick" && name) {
+      await open(name);
+    } else {
+      setDialog(null);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -211,13 +243,6 @@ export const App = () => {
     setDialog(isOpen ? null : { kind: "drawings" });
   };
 
-  const keepCopy = async () => {
-    const content = autosave.current?.content();
-    if (content) {
-      await load((await createUnder(`${titleOf(drawingRef.current!.name)} copy`, content)).name);
-    }
-  };
-
   const restore = async (content: string) => {
     if (!(await autosave.current?.restore(content))) {
       throw new Error("The backup could not be restored. Solve the problem with the open drawing first.");
@@ -246,6 +271,7 @@ export const App = () => {
           onMenu={onMenu}
           onSceneFile={(file) => void importFile(file).catch(report)}
           onKeepCopy={() => void keepCopy().catch(report)}
+          onSignIn={() => visitGoogle("again")}
           onError={report}
           isLinkOpen={dialog?.kind === "link"}
           onCloseLink={() => setDialog(null)}
@@ -259,12 +285,36 @@ export const App = () => {
             setDialog(null);
             void enter(next).catch(report);
           }}
-          onClose={state?.folder ? close : undefined}
+          onConnect={() => visitGoogle("connect")}
+          onUseDrive={() => void settle().then(api.useDrive).then(enter).catch(report)}
+          onClose={state?.place ? close : undefined}
+        />
+      )}
+      {dialog?.kind === "google" && (
+        <GoogleDialog
+          visit={dialog.visit}
+          tab={dialog.tab}
+          onDone={(name) => void leaveGoogle(dialog.visit, name).catch(report)}
+          onClose={state?.place ? close : () => setDialog({ kind: "folder" })}
+        />
+      )}
+      {dialog?.kind === "disconnect" && (
+        <DisconnectDialog
+          onDisconnect={async (force) => {
+            await settle();
+            const next = await api.disconnect(force);
+            setDialog(null);
+            await enter(next);
+          }}
+          onClose={close}
         />
       )}
       {dialog?.kind === "drawings" && (
         <DrawingsDialog
-          folder={state?.folder ?? ""}
+          place={state?.place ?? ""}
+          isDrive={state?.storage === "drive"}
+          onPick={() => visitGoogle("pick")}
+          onDisconnect={() => setDialog({ kind: "disconnect" })}
           open={drawing?.name ?? null}
           onOpen={(name) => void (name === drawing?.name ? close() : open(name).catch(report))}
           onRename={(name) => setDialog({ kind: "rename", name })}

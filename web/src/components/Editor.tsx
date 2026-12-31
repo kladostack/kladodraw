@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import { DefaultSidebar, Kladodraw, MainMenu, useHandleLibrary } from "@kladodraw/kladodraw";
 import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
-import type { Theme } from "../api";
+import type { StorageState, StorageStatus, Theme } from "../api";
 import { Autosave } from "../autosave";
 import type { Conflict, SaveStatus } from "../autosave";
 import { fingerprintOf, hasShapes, linkOf, serializeDrawing, withLink } from "../drawing";
@@ -25,17 +25,20 @@ export interface OpenDrawing {
   revision: string;
   content: string;
   parsed: ReturnType<typeof parseDrawing>;
+  status: StorageStatus;
 }
 
-export type MenuAction = "drawings" | "new" | "import" | "rename" | "link" | "backups" | "about";
+export type MenuAction = "drawings" | "new" | "import" | "rename" | "link" | "backups" | "copy" | "about";
 
-const MENU: readonly { action: MenuAction; label: string }[] = [
+/** `when` limits an entry to drawings that can be changed, or only be viewed. */
+const MENU: readonly { action: MenuAction; label: string; when?: "editable" | "read-only" }[] = [
   { action: "drawings", label: "Drawings" },
   { action: "new", label: "New drawing" },
   { action: "import", label: "Import a file" },
-  { action: "rename", label: "Rename" },
-  { action: "link", label: "Link to a page" },
-  { action: "backups", label: "Backups" },
+  { action: "rename", label: "Rename", when: "editable" },
+  { action: "link", label: "Link to a page", when: "editable" },
+  { action: "backups", label: "Backups", when: "editable" },
+  { action: "copy", label: "Save a copy", when: "read-only" },
 ];
 
 const STATUS_LABELS: Record<SaveStatus["kind"], string> = {
@@ -44,6 +47,31 @@ const STATUS_LABELS: Record<SaveStatus["kind"], string> = {
   merged: "Merged",
   failed: "Not saved",
   blocked: "Not saved",
+};
+
+/** What the storage reports about changes that are saved on this computer. */
+const STORAGE: Record<StorageState, { label?: string; text?: string; action?: "sign-in" | "copy" }> = {
+  "": {},
+  waiting: { label: "Uploading" },
+  offline: { label: "Offline. Saved on this computer" },
+  "sign-in": {
+    label: "Saved on this computer",
+    text: "Google Drive needs you to sign in again. Until then your changes are kept on this computer.",
+    action: "sign-in",
+  },
+  full: {
+    label: "Saved on this computer",
+    text: "Your Google Drive is full. Your changes are kept on this computer, and are uploaded when there is space again.",
+  },
+  "no-access": {
+    label: "Saved on this computer",
+    text: "You may no longer change this drawing. Your latest changes are only on this computer.",
+    action: "copy",
+  },
+  failed: {
+    label: "Saved on this computer",
+    text: "Your latest changes could not be uploaded. They are kept on this computer, and Kladodraw tries again.",
+  },
 };
 
 const CHECK_INTERVAL = 2000;
@@ -91,6 +119,7 @@ interface Props {
   onMenu: (action: MenuAction) => void;
   onSceneFile: (file: File) => void;
   onKeepCopy: () => void;
+  onSignIn: () => void;
   onError: (error: unknown) => void;
   isLinkOpen: boolean;
   onCloseLink: () => void;
@@ -100,6 +129,8 @@ export const Editor = (props: Props) => {
   const { drawing, title, theme, autosaveRef, onMenu } = props;
   const [editor, setEditor] = useState<KladodrawImperativeAPI | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
+  const [storage, setStorage] = useState<StorageState>(drawing.status.state);
+  const [isReadOnly, setReadOnly] = useState(drawing.status.readOnly);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [copy, setCopy] = useState("");
   const [link, setLink] = useState(() => linkOf(drawing.parsed.unknown));
@@ -124,8 +155,13 @@ export const Editor = (props: Props) => {
       fingerprint: (scene) => `${fingerprintOf(scene)}|${linkOf(sync.unknown)}`,
       serialize: (scene) => serializeDrawing(scene, sync.unknown),
       write: (next, base) => api.write(name(), next, base),
-      read: () => api.read(name()),
-      readRevision: () => api.revision(name()),
+      readNewer: (known) => api.newer(name(), known),
+      readRevision: async () => {
+        const { revision: newest, state, readOnly } = await api.revision(name());
+        setStorage(state);
+        setReadOnly(readOnly);
+        return newest;
+      },
       backup: async (reason, version) => {
         // An empty drawing is not worth a place in the list.
         if (reason !== "opened" || hasShapes(version)) {
@@ -222,7 +258,7 @@ export const Editor = (props: Props) => {
   const menu = useMemo(
     () => (
       <MainMenu>
-        {MENU.map(({ action, label }) => (
+        {MENU.filter(({ when }) => !when || (when === "read-only") === isReadOnly).map(({ action, label }) => (
           <MainMenu.Item key={action} onSelect={() => onMenu(action)}>
             {label}
           </MainMenu.Item>
@@ -232,15 +268,15 @@ export const Editor = (props: Props) => {
         <MainMenu.DefaultItems.SaveAsImage />
         <MainMenu.DefaultItems.SearchMenu />
         <MainMenu.DefaultItems.Help />
-        <MainMenu.DefaultItems.ClearCanvas />
+        {!isReadOnly && <MainMenu.DefaultItems.ClearCanvas />}
         <MainMenu.Separator />
         <MainMenu.DefaultItems.ToggleTheme />
-        <MainMenu.DefaultItems.ChangeCanvasBackground />
+        {!isReadOnly && <MainMenu.DefaultItems.ChangeCanvasBackground />}
         <MainMenu.Separator />
         <MainMenu.Item onSelect={() => onMenu("about")}>About</MainMenu.Item>
       </MainMenu>
     ),
-    [onMenu],
+    [onMenu, isReadOnly],
   );
 
   const onDragIcon = useCallback((icon: Icon) => {
@@ -256,7 +292,7 @@ export const Editor = (props: Props) => {
     event.stopPropagation();
     const icon = draggedIcon.current;
     draggedIcon.current = null;
-    if (editor && icon && event.target instanceof HTMLCanvasElement) {
+    if (editor && icon && !isReadOnly && event.target instanceof HTMLCanvasElement) {
       // so that the keyboard works on the new icon and not on the list
       event.currentTarget.querySelector<HTMLElement>(".kladodraw")?.focus();
       placeIcon(editor, icon, event).catch(() => editor.setToast({ message: "The icon could not be added." }));
@@ -267,19 +303,39 @@ export const Editor = (props: Props) => {
   const problem = status.kind === "failed" || status.kind === "blocked" ? status : null;
   const isUnsaved = problem?.kind === "failed" || (problem?.kind === "blocked" && problem.unsaved);
 
+  const canCopy = problem?.kind === "blocked" || problem?.code === "read-only";
+  const notice = problem ? {} : STORAGE[storage];
+  const label = status.kind === "saved" && isReadOnly ? "View only" : STATUS_LABELS[status.kind];
+
   return (
     <div className="editor">
+      {notice.text && (
+        <div className="banner" role="status" aria-label="Storage">
+          <span>{notice.text}</span>
+          {notice.action === "sign-in" && (
+            <button type="button" onClick={props.onSignIn}>
+              Sign in again
+            </button>
+          )}
+          {notice.action === "copy" && (
+            <button type="button" onClick={props.onKeepCopy}>
+              Save mine as a copy
+            </button>
+          )}
+        </div>
+      )}
       {problem && (
         <div className="banner" role="alert">
           <span>
             {problem.message}
             {isUnsaved && " Your latest changes are not saved."}
           </span>
-          {problem.kind === "failed" ? (
+          {problem.kind === "failed" && (
             <button type="button" onClick={() => void autosaveRef.current?.flush()}>
               Try again
             </button>
-          ) : (
+          )}
+          {canCopy && (
             <button type="button" onClick={props.onKeepCopy}>
               Save mine as a copy
             </button>
@@ -330,18 +386,19 @@ export const Editor = (props: Props) => {
             validateEmbeddable={false}
             aiEnabled={false}
             addByDragOnly
+            viewModeEnabled={isReadOnly || undefined}
             handleKeyboardGlobally
             autoFocus
           >
             {menu}
             <DefaultSidebar docked showTitle />
-            {editor && <CustomIcons editor={editor} onDrag={onDragIcon} />}
+            {editor && !isReadOnly && <CustomIcons editor={editor} onDrag={onDragIcon} />}
           </Kladodraw>
           <div className="title">
             <button type="button" title="Show all drawings" onClick={() => onMenu("drawings")}>
               <strong>{title}</strong>
               <span className="status" data-status={status.kind} role="status">
-                {STATUS_LABELS[status.kind]}
+                {(status.kind === "saved" && notice.label) || label}
               </span>
             </button>
             {page && (
@@ -353,7 +410,7 @@ export const Editor = (props: Props) => {
             )}
           </div>
         </div>
-        {editor && <SideBar editor={editor} />}
+        {editor && !isReadOnly && <SideBar editor={editor} />}
       </div>
       {props.isLinkOpen && <LinkDialog link={link} onSave={saveLink} onClose={props.onCloseLink} />}
     </div>
