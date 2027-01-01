@@ -20,6 +20,14 @@ full="$number\\.$number\\.$number"
 # Trial versions, such as v1.0.0-rc.1, are not full releases.
 releases() { git tag --list 'v*' "$@" | grep -E "^v$full\$" | sort -V || true; }
 newer() { [[ "$1" != "$2" && "$(printf '%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]; }
+# The highest release label in a list, or the given level when there is none.
+highest() { # <level without a label> <labels>
+  local level=$1 name
+  for name in none patch minor major; do
+    if grep -qx "release:$name" <<< "$2"; then level=$name; fi
+  done
+  echo "$level"
+}
 
 mode=merge level='' wanted=''
 case "$#:${1:-}" in
@@ -48,17 +56,16 @@ case $mode in
       if git merge-base --is-ancestor "$commit" "$last"; then nothing "$last already contains this commit."; fi
       # Every merge since the last release counts, because GitHub may skip a waiting run.
       commits=$(git rev-list --first-parent "$last..$commit")
-      labels=''
+      levels=''
       for merge in $commits; do
         # A label that cannot be read stops the release, or it would get a wrong version.
         found=$(gh api "repos/${GITHUB_REPOSITORY:-kladostack/kladodraw}/commits/$merge/pulls" \
           --jq '.[] | select(.merged_at != null and .base.ref == "main") | .labels[].name')
-        labels+=$found$'\n'
+        # Without a label a merge is a patch, so a forgotten label never hides a fix.
+        levels+=release:$(highest patch "$found")$'\n'
       done
-      level=patch
-      for name in minor major; do
-        if grep -qx "release:$name" <<< "$labels"; then level=$name; fi
-      done
+      level=$(highest none "$levels")
+      [[ $level != none ]] || nothing "Every merge since $last has the label release:none, so there is nothing to release."
       say "The merges since $last raise the $level number."
     fi
     ;;

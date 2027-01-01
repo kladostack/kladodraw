@@ -53,14 +53,22 @@ git tag v0.1.0
 gives "a re-run of the first release" 0.1.0 "" --version 0.1.0
 first=$(git rev-parse HEAD)
 
+merge release:none
+gives "a merge that asks for no release" "" ""
+merge release:none documentation
+gives "several merges that ask for no release" "" ""
 merge
-gives "no label is a patch" 0.1.1 v0.1.0
+gives "no label is a patch, also after merges without a release" 0.1.1 v0.1.0
+merge release:none
+gives "a merge without a release does not hide an earlier fix" 0.1.1 v0.1.0
 merge documentation release:minor
 gives "a minor label" 0.2.0 v0.1.0
 merge release:patch
 gives "a label of a merge whose run was skipped counts" 0.2.0 v0.1.0
 merge release:major release:patch
 gives "the highest label wins" 1.0.0 v0.1.0
+merge release:none release:patch
+gives "a size wins over release:none" 1.0.0 v0.1.0
 touch "$LABELS/broken"
 if "$script" > /dev/null 2>&1; then bad "labels that cannot be read stop the release"; fi
 echo "ok    labels that cannot be read stop the release"

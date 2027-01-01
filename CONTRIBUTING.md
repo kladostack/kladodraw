@@ -45,15 +45,17 @@ are.
 
 ## Versioning
 
-Every merge to `main` is a release, and CI makes it. The git tag is the version, so
-do not write a release number in the code or the docs.
+Every merge to `main` is a release, unless its label is `release:none`. CI makes the
+release. The git tag is the version, so do not write a release number in the code or
+the docs.
 
 Give your pull request one release label. It decides which number the merge raises.
 The project uses [semantic versioning](https://semver.org).
 
 | Label | Change | Example |
 |---|---|---|
-| `release:patch`, or no label | A fix, or a documentation change | `1.2.3` to `1.2.4` |
+| `release:none` | Nothing that users install, such as documentation, tests, or CI | No release |
+| `release:patch`, or no label | A fix | `1.2.3` to `1.2.4` |
 | `release:minor` | A new feature, flag, or setting | `1.2.3` to `1.3.0` |
 | `release:major` | A change that breaks something for users, such as a removed flag or a renamed setting | `1.2.3` to `2.0.0` |
 

@@ -230,8 +230,9 @@ release number into the code or the docs. An install command that pins a version
 uses `<version>`.
 
 Each merge to `main` is a release, and CI creates the tag. A pull request carries one
-label, `release:patch`, `release:minor`, or `release:major`. Without one it is a
-patch. Before the first full release, a merge releases nothing.
+label, `release:none`, `release:patch`, `release:minor`, or `release:major`. Without
+one it is a patch. Use `release:none` when nothing changes that users install, such as
+for docs, tests, or CI. Before the first full release, a merge releases nothing.
 
 The release workflow can also be started by hand with an exact version. A version
 with a suffix, such as `-rc.1`, is a trial. It does not become the newest one or reach
