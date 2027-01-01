@@ -62,9 +62,9 @@ test("two copies draw and delete in one drawing", async ({ app, other, context, 
   await expect(conflict(second)).toBeHidden();
 
   // Undo only takes back what was done here.
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => ids(app).length, { timeout: 10_000 }).toBe(2);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => ids(app), { timeout: 10_000 }).toContain("a");
   expect(ids(app)).not.toContain("c");
 });
@@ -189,7 +189,7 @@ test("backups work in a narrow window", async ({ app, page }) => {
   await page.setViewportSize({ width: 380, height: 700 });
   await page.goto(await app.start());
   await expect(canvas(page)).toBeVisible();
-  await page.keyboard.press("Control+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Delete");
   await expect.poll(() => ids(app)).toEqual([]);
   const openDialog = async () => {
