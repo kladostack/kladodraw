@@ -40,6 +40,8 @@ scripts/test-*.sh          tests for the image, the release build, and install.s
 scripts/import-upstream.sh copies, renames, and patches the engine
 scripts/patches/           our changes to the engine
 scripts/licenses/          license texts that no package brings along
+scripts/check-docs.sh      checks links, pictures, and examples in the docs
+doc/                       install pages, user guide, and developer guide
 install.sh                 installs a release on Linux and macOS
 Dockerfile                 the image, from a binary that is already built
 .goreleaser.yaml           everything that a version tag publishes
@@ -68,6 +70,7 @@ in the `web` folder. Run `npm ci` there first.
 | Image tests, after the page | `scripts/test-image.sh`, with Docker or Podman |
 | Release build without publishing, after the page | `scripts/test-release.sh`. Needs GoReleaser |
 | Name and notice checks | `scripts/check-names.sh` and `scripts/check-notices.sh` |
+| Check the docs | `scripts/check-docs.sh`. The image tests run the container examples |
 | Update the notices | `npm run notices` |
 | Import the engine again | `scripts/import-upstream.sh`, then `npm install` |
 

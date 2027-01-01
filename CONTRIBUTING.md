@@ -16,6 +16,9 @@ Report a security problem privately, as described in the
 5. Update the documentation in the same pull request, as described below.
 6. Open the pull request, and say what you tested and on which system.
 
+The [developer guide](doc/developer-guide/README.md) explains how to build and test
+the app, and how it works inside.
+
 Never commit credentials, private drawings, or real names and hostnames. Use
 placeholders such as `example.com`.
 
@@ -64,3 +67,6 @@ Every page follows these writing rules.
   code block.
 - Do not put extra context in parentheses. Give it its own sentence.
 - Name a button or a menu by its label.
+
+Run `scripts/check-docs.sh` after a change to the docs. Take pictures from made-up
+drawings, and show no folder path, account, or start link in them.
