@@ -72,7 +72,7 @@ test("a file that cannot be read is reported and left as it is", async ({ app, p
   await page.goto(await app.start());
   await expect(page.getByRole("alert")).toContainText("It was left as it is.");
   await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("dialog", { name: "Drawings" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Drawings on this computer" })).toBeVisible();
   expect(fs.readFileSync(app.file("Broken"), "utf8")).toBe(`{"type":"klado`);
 });
 
@@ -431,6 +431,22 @@ for (const width of [1500, 1100, 800]) {
     }
   });
 }
+
+test("the storage switch is never covered", async ({ app, page }) => {
+  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  for (const width of [390, 600, 740, 775, 785, 800, 950, 970, 1100, 1310, 1330, 1500]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.reload();
+    await expect(canvas(page)).toBeVisible();
+    await page.keyboard.press("2"); // shows the properties
+    for (const storage of ["This computer", "Google Drive"]) {
+      // A trial click fails when something else covers the button.
+      await page.getByRole("radio", { name: storage }).click({ trial: true });
+    }
+    await page.getByTitle("Show all drawings").click({ trial: true });
+  }
+});
 
 test("a drawing links to a page", async ({ app, page }) => {
   await page.setViewportSize({ width: 800, height: 720 });

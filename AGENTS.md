@@ -124,6 +124,15 @@ Every change to `web/packages` is a patch, because an import replaces the folder
 - A start without flags shows the running copy, if it is the same build. Another
   build takes over. The old copy tells its pages to save first, and then stops.
 
+### Where drawings are kept
+
+- The user chooses **This computer** or **Google Drive** with one switch. This
+  computer is the default.
+- Each choice shows only its own place. Nothing about Google appears while the
+  folder is in use.
+- Switching never moves or copies a drawing. A sign-in is asked for only when the
+  user switches to Google Drive.
+
 ### Never lose a drawing
 
 - Check for a newer version before each save, and merge it.

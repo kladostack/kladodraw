@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { api } from "../api";
 import type { Drawing, GoogleState } from "../api";
 import { titleOf } from "../names";
@@ -8,7 +9,10 @@ interface Props {
   place: string;
   isDrive: boolean;
   onPick: () => void;
-  onDisconnect: () => void;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  /** Shown while no drawing is open, because the one of the editor is not there. */
+  storageSwitch?: ReactNode;
   open: string | null;
   onOpen: (name: string) => void;
   onRename: (name: string) => void;
@@ -31,16 +35,35 @@ export const DrawingsDialog = (props: Props) => {
   }, [isDrive]);
 
   return (
-    <Modal title="Drawings" onClose={onClose}>
+    <Modal title={isDrive ? "Drawings in Google Drive" : "Drawings on this computer"} onClose={onClose}>
+      {props.storageSwitch}
       <div className="place">
-        <p className="folder">{place}</p>
-        {isDrive && (
-          <button type="button" onClick={props.onDisconnect}>
-            Disconnect
-          </button>
+        {!isDrive && (
+          <>
+            <p className="folder">{place}</p>
+            <button type="button" onClick={onChangeFolder}>
+              Change folder
+            </button>
+          </>
+        )}
+        {isDrive && google && (
+          <>
+            <p className="folder">
+              {google.signedOut ? "Not signed in. Last account: " : "Signed in as "}
+              {google.account}
+            </p>
+            {google.signedOut && (
+              <button type="button" className="primary" onClick={props.onSignIn}>
+                Sign in again
+              </button>
+            )}
+            <button type="button" onClick={props.onSignOut}>
+              {google.signedOut ? "Remove account" : "Sign out"}
+            </button>
+          </>
         )}
       </div>
-      {google && !google.remembered && (
+      {google && !google.signedOut && !google.remembered && (
         <p className="warning">
           This computer has no keychain that Kladodraw can use. The sign-in to Google Drive lasts until Kladodraw stops.
         </p>
@@ -71,9 +94,6 @@ export const DrawingsDialog = (props: Props) => {
         ))}
       </ul>
       <footer>
-        <button type="button" onClick={onChangeFolder}>
-          Change folder
-        </button>
         {isDrive && (
           <button type="button" onClick={props.onPick}>
             Open from Google Drive

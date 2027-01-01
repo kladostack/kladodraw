@@ -32,6 +32,8 @@ export interface GoogleState {
   available: boolean;
   /** Empty when no account is connected. */
   account: string;
+  /** Google does not accept the last sign-in any more. */
+  signedOut: boolean;
   remembered: boolean;
   waiting: number;
   problem?: string;
@@ -81,8 +83,6 @@ export const takeToken = () => {
   }
 };
 
-let place = "";
-/** Names the place of the open drawings, so that another window cannot swap it. */
 const authorization = () => `Bearer ${sessionStorage.getItem(TOKEN_KEY) ?? ""}`;
 
 let leaveTab: (() => void) | null = null;
@@ -109,6 +109,8 @@ export const reportTab = () => {
   window.addEventListener("pageshow", (event) => event.persisted && report("PUT"));
 };
 
+let place = "";
+/** Names the place of the open drawings, so that another window cannot swap it. */
 export const setPlace = (id: string) => {
   place = id;
 };
@@ -124,13 +126,13 @@ const request = async (method: string, path: string, options: { body?: string; h
   } catch {
     throw new ApiError("offline", "Kladodraw is not running.");
   }
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null);
   if (response.headers.has("X-Replaced") && onReplaced) {
     const save = onReplaced;
     onReplaced = null; // the save asks the app again
     void save().then(() => leaveTab?.(), () => {});
   }
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
     throw new ApiError(failure?.code ?? "failed", failure?.message ?? "Something went wrong.");
   }
   return response;

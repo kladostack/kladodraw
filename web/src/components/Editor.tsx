@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { DefaultSidebar, Kladodraw, MainMenu, useHandleLibrary } from "@kladodraw/kladodraw";
 import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
@@ -120,6 +120,7 @@ interface Props {
   onSceneFile: (file: File) => void;
   onKeepCopy: () => void;
   onSignIn: () => void;
+  storageSwitch: ReactNode;
   onError: (error: unknown) => void;
   isLinkOpen: boolean;
   onCloseLink: () => void;
@@ -139,8 +140,8 @@ export const Editor = (props: Props) => {
   const postponed = useRef(new Set<string>());
   const editorRef = useRef<KladodrawImperativeAPI | null>(null);
   editorRef.current = editor;
-  const draggedIcon = useRef<Icon | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const draggedIcon = useRef<Icon | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const shownTheme = useRef(theme);
@@ -284,7 +285,6 @@ export const Editor = (props: Props) => {
     draggedIcon.current = icon;
   }, []);
 
-  /** Icons are handled here. Everything else that is dropped goes to the engine. */
   const addIcon = useCallback(
     (icon: Icon, place: { clientX: number; clientY: number }) => {
       // so that the keyboard works on the new icon and not on the list
@@ -294,6 +294,7 @@ export const Editor = (props: Props) => {
     [editor],
   );
 
+  /** Icons are handled here. Everything else that is dropped goes to the engine. */
   const onDrop = (event: DragEvent) => {
     if (!event.dataTransfer.types.includes(ICON_TYPE)) {
       return;
@@ -408,8 +409,12 @@ export const Editor = (props: Props) => {
               />
             )}
           </Kladodraw>
+          <div className="storage">{props.storageSwitch}</div>
           <div className="title">
             <button type="button" title="Show all drawings" onClick={() => onMenu("drawings")}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3.5 18.5v-13h6l2 2.5h9v10.5z" />
+              </svg>
               <strong>{title}</strong>
               <span className="status" data-status={status.kind} role="status">
                 {(status.kind === "saved" && notice.label) || label}

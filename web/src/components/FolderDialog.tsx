@@ -1,29 +1,24 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { api, ApiError } from "../api";
-import type { AppState, FolderList, GoogleState } from "../api";
+import type { AppState, FolderList } from "../api";
 import { Modal } from "./Modal";
 
 interface Props {
   current: string;
   missing?: string;
   onChosen: (state: AppState) => void;
-  onConnect: () => void;
-  onUseDrive: () => void;
+  /** Shown while no drawing is open, because the one of the editor is not there. */
+  storageSwitch?: ReactNode;
   onClose?: () => void;
 }
 
 const lastPart = (path: string) => path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 
-export const FolderDialog = ({ current, missing, onChosen, onConnect, onUseDrive, onClose }: Props) => {
+export const FolderDialog = ({ current, missing, onChosen, storageSwitch, onClose }: Props) => {
   const [path, setPath] = useState("");
   const [list, setList] = useState<FolderList | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-
-  const [google, setGoogle] = useState<GoogleState | null>(null);
-
-  useEffect(() => {
-    api.google().then(setGoogle, () => {}); // folders work without it
-  }, []);
 
   const browse = async (next: string) => {
     try {
@@ -50,6 +45,7 @@ export const FolderDialog = ({ current, missing, onChosen, onConnect, onUseDrive
 
   return (
     <Modal title="Choose a folder for your drawings" onClose={onClose}>
+      {storageSwitch}
       {missing && (
         <p className="warning">
           The folder <strong>{missing}</strong> cannot be opened. Connect it and start again, or choose another one.
@@ -93,24 +89,6 @@ export const FolderDialog = ({ current, missing, onChosen, onConnect, onUseDrive
           </button>
         </footer>
       </form>
-      {google?.available && (
-        <section className="other-place">
-          {google.problem ? (
-            <p className="warning">{google.problem}</p>
-          ) : (
-            <p>
-              {google.account
-                ? `Google Drive is connected as ${google.account}.`
-                : "Or keep your drawings in Google Drive. Kladodraw can only see the files that you create or open with it."}
-            </p>
-          )}
-          {!google.problem && (
-            <button type="button" onClick={google.account ? onUseDrive : onConnect}>
-              {google.account ? "Use Google Drive" : "Connect Google Drive"}
-            </button>
-          )}
-        </section>
-      )}
     </Modal>
   );
 };

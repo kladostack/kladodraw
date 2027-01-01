@@ -479,6 +479,13 @@ func (s *Store) Waiting() int {
 	return len(s.waiting())
 }
 
+// SignedOut tells whether Google rejected the sign-in.
+func (s *Store) SignedOut() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state == store.SignIn
+}
+
 func (s *Store) waiting() []string {
 	var ids []string
 	for id, e := range s.files.Entries {

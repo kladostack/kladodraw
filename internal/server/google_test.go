@@ -257,3 +257,16 @@ func TestGoogleSendsTheBrowserToThePublishedPort(t *testing.T) {
 		t.Errorf("the sign-in returns to another address: %v", err)
 	}
 }
+
+// After a start without a keychain, the account is known and the sign-in is gone.
+func TestDriveNeedsAValidSignIn(t *testing.T) {
+	a := startWithGoogle(t)
+	a.connect()
+	a.stop()
+	keyring.MockInit()
+	a.run()
+	if w := a.want(a.do("POST", "/api/google/use", "{}"), http.StatusConflict); !strings.Contains(w.Body.String(), `"sign-in"`) {
+		t.Errorf("the page does not learn why: %s", w.Body)
+	}
+	a.connect()
+}
