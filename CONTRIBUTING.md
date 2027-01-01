@@ -14,7 +14,8 @@ Report a security problem privately, as described in the
 3. Keep one change per pull request, such as one fix or one feature.
 4. Add or update tests, and run the ones for what you changed.
 5. Update the documentation in the same pull request, as described below.
-6. Open the pull request, and say what you tested and on which system.
+6. Open the pull request, and say what you tested and on which system. Give it a
+   release label, as described in [Versioning](#versioning).
 
 The [developer guide](doc/developer-guide/README.md) explains how to build and test
 the app, and how it works inside.
@@ -44,12 +45,21 @@ are.
 
 ## Versioning
 
-A release is made from a git tag, and the maintainers create it. The project uses
-[semantic versioning](https://semver.org). Do not write a release number in the
-code or the docs.
+Every merge to `main` is a release, and CI makes it. The git tag is the version, so
+do not write a release number in the code or the docs.
 
-Say in the pull request when a change breaks something for users, such as a
-removed command flag or a renamed setting.
+Give your pull request one release label. It decides which number the merge raises.
+The project uses [semantic versioning](https://semver.org).
+
+| Label | Change | Example |
+|---|---|---|
+| `release:patch`, or no label | A fix, or a documentation change | `1.2.3` to `1.2.4` |
+| `release:minor` | A new feature, flag, or setting | `1.2.3` to `1.3.0` |
+| `release:major` | A change that breaks something for users, such as a removed flag or a renamed setting | `1.2.3` to `2.0.0` |
+
+Only maintainers can set a label. If you are not one, say in the pull request which
+label fits. [CI and releases](doc/developer-guide/ci-and-releases.md) explains what
+happens after the merge.
 
 ## Documentation
 

@@ -36,7 +36,8 @@ web/packages/              the imported drawing engine, never edited by hand
 web/e2e/                   end-to-end tests against the real binary
 web/notices.ts             builds THIRD_PARTY_NOTICES.md
 scripts/build.sh           builds the binary with Google Drive
-scripts/test-*.sh          tests for the image, the release build, and install.sh
+scripts/release-version.sh decides the version of a release, from the labels
+scripts/test-*.sh          tests for the image, the release, and install.sh
 scripts/import-upstream.sh copies, renames, and patches the engine
 scripts/patches/           our changes to the engine
 scripts/licenses/          license texts that no package brings along
@@ -44,8 +45,9 @@ scripts/check-docs.sh      checks links, pictures, and examples in the docs
 doc/                       install pages, user guide, and developer guide
 install.sh                 installs a release on Linux and macOS
 Dockerfile                 the image, from a binary that is already built
-.goreleaser.yaml           everything that a version tag publishes
-.github/workflows/         tests for each pull request, and the release
+.goreleaser.yaml           everything that a release publishes
+.github/workflows/         tests for each pull request, and the release with each merge
+.github/ISSUE_TEMPLATE/     forms for bug reports and feature requests
 ```
 
 `web/dist` and `bin` are build output.
@@ -66,6 +68,7 @@ in the `web` folder. Run `npm ci` there first.
 | Page tests | `npm run test:app` |
 | Engine tests | `npm run test:engine` |
 | End-to-end tests | `npx playwright install --only-shell chromium` once, then `npm run test:e2e` |
+| Tests of the version rules | `scripts/test-release-version.sh` |
 | Install script tests | `scripts/test-install.sh` |
 | Image tests, after the page | `scripts/test-image.sh`, with Docker or Podman |
 | Release build without publishing, after the page | `scripts/test-release.sh`. Needs GoReleaser |
@@ -169,7 +172,8 @@ access and refresh tokens, the OAuth client secret, and the session token.
 - The OAuth client id and secret are added at build time and never committed. They
   can be read from the binary, which is expected for a Desktop app client. They
   must not appear in a log, a build setting, or an image layer.
-- Tests in CI need no secret. Only the release job of a version tag gets one.
+- Tests in CI need no secret. Only the release job gets one, through
+  the environment `release`.
 - Do not open, print, or copy a secret value. Tests use obvious placeholders.
 - A secret found in the tree or the history is reported at once, without quoting
   it, and treated as exposed.
@@ -225,9 +229,13 @@ The git tag is the version, and the build reads it from there. Never write a
 release number into the code or the docs. An install command that pins a version
 uses `<version>`.
 
-A tag such as `v<version>` on `main` starts the release. A tag with a suffix, such
-as `-rc.1`, is a trial version. It does not become the newest one or reach
-Homebrew.
+Each merge to `main` is a release, and CI creates the tag. A pull request carries one
+label, `release:patch`, `release:minor`, or `release:major`. Without one it is a
+patch. Before the first full release, a merge releases nothing.
+
+The release workflow can also be started by hand with an exact version. A version
+with a suffix, such as `-rc.1`, is a trial. It does not become the newest one or reach
+Homebrew. The signing steps run in a public repository only.
 
 ## Boundaries
 

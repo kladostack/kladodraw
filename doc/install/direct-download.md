@@ -12,6 +12,9 @@ per system.
 
 A Mac with an Apple chip needs the ARM file.
 
+The steps below compare the checksum. [Check a download](check-a-download.md) shows how
+to check the signature too.
+
 ## Linux
 
 This example is for an Intel or AMD processor. For ARM, replace `amd64` with

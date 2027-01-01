@@ -9,6 +9,9 @@ Every way installs the same app.
 | [Homebrew](homebrew.md) | You already use Homebrew |
 | [Docker or Podman](containers.md) | You prefer to run apps in a container |
 
+[Check a download](check-a-download.md) shows how to make sure that a file or an image
+comes from this project.
+
 Kladodraw runs on computers with an Intel or AMD processor and on computers with an
 ARM processor. It needs a current browser.
 

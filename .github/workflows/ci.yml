@@ -2,8 +2,7 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # The release workflow runs these tests for a merge.
   workflow_call:
 
 # No job here needs a secret, and a pull request from a fork never gets one.
@@ -62,6 +61,9 @@ jobs:
       - name: Documentation
         if: runner.os == 'Linux'
         run: scripts/check-docs.sh
+      - name: Version script
+        if: runner.os == 'Linux'
+        run: scripts/test-release-version.sh
       - name: Install script
         if: runner.os != 'Windows'
         run: scripts/test-install.sh

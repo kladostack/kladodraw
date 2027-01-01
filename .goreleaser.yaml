@@ -1,4 +1,4 @@
-# Builds everything that a version tag publishes. Build the page first.
+# Builds everything that a release publishes. Build the page first.
 # Try it without publishing: scripts/test-release.sh
 version: 2
 project_name: kladodraw
@@ -43,6 +43,23 @@ changelog:
 
 release:
   prerelease: auto
+  # A re-run after a half finished release uploads the files again.
+  replace_existing_artifacts: true
+  # SIGNED is empty while the repository is private, because nothing is signed then.
+  footer: |
+    {{- if isEnvSet "SIGNED" }}
+    ## Check a download
+
+    The files and the image are signed by the workflow that built them. Use the name
+    of the file that you downloaded.
+
+    ```sh
+    gh attestation verify kladodraw_linux_amd64.tar.gz --repo kladostack/kladodraw
+    gh attestation verify oci://ghcr.io/kladostack/kladodraw:{{ .Version }} --repo kladostack/kladodraw
+    ```
+
+    [More ways to check](https://github.com/kladostack/kladodraw/blob/{{ .Tag }}/doc/install/check-a-download.md)
+    {{- end }}
 
 dockers_v2:
   - images: [ghcr.io/kladostack/kladodraw]
