@@ -142,6 +142,35 @@ chmod 644 "$work/data/session-token"
 start "$image" "$session"
 if [[ "$token" != "$old" ]]; then passed "a token file that others can read is not used"; else failed "a token file that others can read is not used"; fi
 
+# The examples of the docs, with this image, this port, and temporary folders.
+"${engine[@]}" rm -f "$name" > /dev/null
+examples=()
+if [[ $is_podman == yes && $rootless == yes ]]; then
+  examples=(doc/install/examples/podman-*.sh)
+elif [[ $is_podman == no && $rootless == no ]]; then
+  examples=(doc/install/examples/docker-*.sh)
+else
+  echo "skip  the examples, because they are for Docker with root and Podman without"
+fi
+for example in "${examples[@]}"; do
+  what="the example $(basename "$example")"
+  rm -rf "$work/home" && mkdir "$work/home"
+  sed -e "s|\$HOME|$work/home|g" -e "s|127.0.0.1:8080:|127.0.0.1:$port:|" \
+    -e "s|--name kladodraw|--name $name|" -e "s|--rm|--rm --name $name|" -e "s|logs kladodraw|logs $name|" \
+    -e "s|ghcr.io/kladostack/kladodraw|$image|" "$example" > "$work/example.sh"
+  sh "$work/example.sh" > "$work/example.log" 2>&1 &
+  token=
+  for _ in {1..100}; do
+    token=$(sed -n 's|^http://127.0.0.1:8080/#token=||p' "$work/example.log")
+    if [[ -n "$token" ]]; then break; fi
+    sleep 0.1
+  done
+  same "$what starts" "$(code -H 'Host: 127.0.0.1:8080' "$address/api/state")" 200
+  stop
+  wait
+  "${engine[@]}" rm -f "$name" > /dev/null 2>&1 || true
+done
+
 # From here on, the binary talks to a fake Google.
 build "$image" Dockerfile -tags fakegoogle
 CGO_ENABLED=0 GOOS=linux go build -o "$work/build/fake-google" ./internal/google/fake/server
