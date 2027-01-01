@@ -1,14 +1,14 @@
 # CI and releases
 
-Every pull request is tested, and every merge to `main` is a release. Nobody writes a
-version by hand, because the git tag is the version.
+Every pull request is tested, and every merge to `main` is a release, unless its label
+is `release:none`. Nobody writes a version by hand, because the git tag is the version.
 
 ## The short version
 
-1. Give the pull request one release label, `release:patch`, `release:minor`, or
-   `release:major`. Without a label it is a patch.
+1. Give the pull request one release label, `release:none`, `release:patch`,
+   `release:minor`, or `release:major`. Without a label it is a patch.
 2. Merge it. The tests run again, the next version is tagged, and everything is
-   published.
+   published. With `release:none`, only the tests run.
 3. If a step fails, fix the cause and re-run the workflow. It keeps the version.
 
 ## Workflows
@@ -25,12 +25,16 @@ nothing.
 
 | Label | Example from 1.2.3 | Use it for |
 |---|---|---|
-| `release:patch`, or no label | `1.2.4` | A fix, or a documentation change |
+| `release:none` | No release | A change to nothing that users install, such as documentation, tests, or CI |
+| `release:patch`, or no label | `1.2.4` | A fix |
 | `release:minor` | `1.3.0` | A new feature, flag, or setting |
 | `release:major` | `2.0.0` | A change that breaks something for users, such as a removed or renamed flag or setting |
 
 The last release is the newest full `v<version>` tag. Trial versions do not count. The
-labels of every merge since then are read, and the highest one wins. Labels are read
+labels of every merge since then are read, and the highest one wins. When all of them
+are `release:none`, nothing is released. These changes are part of the next release.
+
+A size wins over `release:none` on the same pull request. Labels are read
 after the tests, so a label that was corrected right after the merge still counts.
 
 Before the first full release, a merge runs the tests and releases nothing.
