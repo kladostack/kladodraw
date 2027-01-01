@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canvas, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
+import { canvas, closeHelp, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
 import { zip } from "./zip";
 
 test("choose a folder, draw, restart, and continue", async ({ app, page }) => {
@@ -31,7 +31,7 @@ test("Ctrl+S saves at once", async ({ app, page }) => {
   app.prepare({ Plan: drawing() }, "Plan.kladodraw");
   await page.goto(await app.start());
   await drawRectangle(page, 400, 250);
-  await page.keyboard.press("Control+s");
+  await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => app.shapes("Plan").length, { timeout: 700 }).toBe(1);
 });
 
@@ -184,7 +184,7 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   await expect(canvas(page)).toBeVisible();
   await expect.poll(() => fonts.some((url) => url.includes("Xiaolai")) && fonts.some((url) => url.includes("Excalifont"))).toBe(true);
 
-  await page.keyboard.press("Control+Shift+e");
+  await page.keyboard.press("ControlOrMeta+Shift+e");
   await page.getByRole("button", { name: "Export to SVG" }).click();
   const exported = () =>
     page.evaluate(async () => {
@@ -201,7 +201,7 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   await page.keyboard.press("Shift+?");
   await expect(page.locator(".HelpDialog")).toBeVisible();
   await expect(page.locator(".HelpDialog a")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await closeHelp(page);
   await page.getByTestId("main-menu-trigger").click();
   await page.getByText("About", { exact: true }).click();
   await expect(page.locator(".notices")).toContainText("SIL OPEN FONT LICENSE");
@@ -267,7 +267,7 @@ test("load icons from a ZIP file, drag one to the drawing, and restart", async (
     }
   }
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => app.shapes("Plan")).toHaveLength(0);
   await bar.dragTo(canvas(page), { targetPosition: { x: 500, y: 400 } });
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
@@ -285,7 +285,7 @@ test("load icons from a ZIP file, drag one to the drawing, and restart", async (
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ customData: { keepColors: true } }]);
   await page.keyboard.press("Delete");
   await expect.poll(() => app.shapes("Plan").length).toBe(0);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(() => app.shapes("Plan").length).toBe(1);
   await saved(page);
   await app.stop();
@@ -424,7 +424,7 @@ for (const width of [1280, 950]) {
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(items).toHaveCount(0);
 
-    await page.keyboard.press("Control+f");
+    await page.keyboard.press("ControlOrMeta+f");
     await expect(panel.getByRole("heading", { name: "Find on canvas" })).toBeVisible();
     await button("Library").click();
     await expect(panel.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
@@ -432,8 +432,7 @@ for (const width of [1280, 950]) {
     await expect(panel).toHaveCount(0);
     await button("Help").click();
     await expect(page.locator(".HelpDialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".HelpDialog")).toHaveCount(0);
+    await closeHelp(page);
   });
 }
 
