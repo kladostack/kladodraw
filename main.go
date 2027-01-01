@@ -37,6 +37,7 @@ func main() {
 	flag.StringVar(&o.listen, "listen", loopback, "address to listen on, for a container only")
 	flag.StringVar(&o.publicURL, "public-url", "", "address to open, when a container publishes another port,\nsuch as http://127.0.0.1:9000")
 	flag.StringVar(&o.tokenFile, "google-token-file", "", "keep the Google sign-in in this file, which is not encrypted,\ninstead of the system keychain")
+	flag.StringVar(&o.sessionFile, "session-token-file", "", "keep the token of the start link in this file, which is not encrypted,\nso that the link stays the same after a restart")
 	addIcon := flag.Bool("add-app-icon", false, "add Kladodraw to the app menu, on Linux")
 	removeIcon := flag.Bool("remove-app-icon", false, "remove Kladodraw from the app menu")
 	showVersion := flag.Bool("version", false, "print the version")
@@ -75,11 +76,12 @@ func addAppIcon() error {
 const loopback = "127.0.0.1"
 
 type options struct {
-	port      int
-	listen    string
-	publicURL string
-	tokenFile string
-	noBrowser bool
+	port        int
+	listen      string
+	publicURL   string
+	tokenFile   string
+	sessionFile string
+	noBrowser   bool
 }
 
 // plain is a start without flags, such as from the app icon.
@@ -131,6 +133,15 @@ func run(o options) error {
 	}
 
 	token := server.NewToken()
+	if o.sessionFile != "" {
+		saved, err := server.TokenFile(o.sessionFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "The file for the session token cannot be used:", err)
+			fmt.Fprintln(os.Stderr, "The start link changes with the next start.")
+		} else {
+			token = saved
+		}
+	}
 
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.listen, strconv.Itoa(o.port)))
 	if err != nil {

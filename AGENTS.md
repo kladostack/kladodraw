@@ -25,6 +25,7 @@ internal/google/           Google sign-in, keychain, and Drive calls, and fake/ 
 internal/folderlock/       keeps two running copies from writing at once
 internal/config/           settings, shape library, icon sets, and backups of the user
 internal/atomicfile/       writes that a crash cannot leave half done
+internal/privatefile/      a secret in a file that only its owner can read
 internal/platform/         browser, config folder, app icon, and drives by system
 internal/update/           the version, and asking GitHub for a newer one
 web/src/                   the page: dialogs, editor, autosave, file format
@@ -147,6 +148,9 @@ access and refresh tokens, the OAuth client secret, and the session token.
   doc, or a commit. The start link is the one place that shows the session token.
 - The link is printed in a terminal, or when the app did not open the browser. The
   app icon sends the output to the system log, so the link is left out there.
+- The session token is new with each start and stays in memory. Docker users may
+  keep it in a file with `--session-token-file`. It follows the same rules as the
+  file for the Google sign-in.
 - The refresh token is stored in the system keychain. Without a keychain it stays
   in memory. Docker users may choose a token file with `--google-token-file`. A
   file that others can read is refused, and is never used without the flag.

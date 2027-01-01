@@ -125,6 +125,23 @@ start "$image"
 if [[ "$token" != "$old" ]]; then passed "a new start has a new token"; else failed "a new start has a new token"; fi
 same "the folder is remembered" "$(api "$address/api/state" | grep -o '"folder":"[^"]*"')" '"folder":"/drawings"'
 
+session=--session-token-file=/data/session-token
+start "$image" "$session"
+old=$token
+start "$image" "$session"
+same "with a token file, a new container keeps the link" "$token" "$old"
+same "only the owner can read the token file" "$(stat -c '%a %u' "$work/data/session-token")" "600 $(id -u)"
+stop
+"${engine[@]}" start "$name" > /dev/null
+for _ in {1..50}; do
+  if curl -s -o /dev/null "$address/"; then break; fi
+  sleep 0.1
+done
+same "a container that was stopped and started keeps the link" "$(code "$address/api/state")" 200
+chmod 644 "$work/data/session-token"
+start "$image" "$session"
+if [[ "$token" != "$old" ]]; then passed "a token file that others can read is not used"; else failed "a token file that others can read is not used"; fi
+
 # From here on, the binary talks to a fake Google.
 build "$image" Dockerfile -tags fakegoogle
 CGO_ENABLED=0 GOOS=linux go build -o "$work/build/fake-google" ./internal/google/fake/server
