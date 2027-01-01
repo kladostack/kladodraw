@@ -78,6 +78,18 @@ There are other ways to install it.
   drawings in a folder. It can be one that a sync tool shares between computers.
 - **Changes of other people appear after a few seconds.** There are no live cursors.
 
+## Check a download
+
+Each release is signed by the workflow that built it. With the
+[GitHub CLI](https://cli.github.com), you can check a file that you downloaded:
+
+```sh
+gh attestation verify kladodraw_linux_amd64.tar.gz --repo kladostack/kladodraw
+```
+
+[Check a download](doc/install/check-a-download.md) has the other ways, and the command
+for the image.
+
 ## Documentation
 
 The [documentation](doc/README.md) covers installing, using, and building

@@ -59,6 +59,7 @@ Run the ones for what you changed. Commands that start with `npm` or `npx` run i
 | The whole app in a browser | `npm run test:e2e`, after `npx playwright install --only-shell chromium` once |
 | Install script | `scripts/test-install.sh` |
 | Image and container examples | `scripts/test-image.sh`, after the page is built. Needs Docker or Podman |
+| Rules for the next version | `scripts/test-release-version.sh` |
 | Release build, without publishing | `scripts/test-release.sh`, after the page is built. Needs GoReleaser |
 | Documentation | `scripts/check-docs.sh`. Uses ShellCheck for the examples |
 | Names and license notices | `scripts/check-names.sh` and `scripts/check-notices.sh` |
