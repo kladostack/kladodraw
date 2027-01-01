@@ -16,7 +16,7 @@ browser.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/images/editor-dark.png">
-  <img src="doc/images/editor-light.png" alt="A flow chart in Kladodraw with boxes, arrows, and a note, all with a hand-drawn look">
+  <img src="doc/images/editor-light.png" alt="The system design of a photo sharing service in Kladodraw, with servers, a queue, and a database in a hand-drawn look">
 </picture>
 
 ## What it does

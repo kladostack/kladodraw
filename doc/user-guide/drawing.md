@@ -25,7 +25,7 @@ that should stay free.
 **Auto Curve** bends an arrow or a line for you, and keeps it bent when shapes move.
 Drag its middle point to change the bend. It is off by default.
 
-![An arrow with Attach to shapes and Auto Curve turned on](../images/curve.png)
+![An org chart, and an arrow with Attach to shapes and Auto Curve turned on](../images/curve.png)
 
 ## Keep shapes in the library
 
@@ -41,7 +41,7 @@ Kladodraw ships without icons. You load your own, and they stay on your computer
    folder** for a folder.
 3. Drag an icon to the canvas, or double-click it.
 
-![The Custom Icons panel with a loaded set, beside a drawing that uses it](../images/icons.png)
+![The Custom Icons panel with a loaded set, beside an office network drawn with its icons](../images/icons.png)
 
 Folders in a ZIP file become categories. When an icon comes in several sizes,
 Kladodraw keeps the best one. An icon file can have up to 1 MB, and a set up to

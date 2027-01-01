@@ -28,8 +28,8 @@ When both sides change a file at the same time, some sync tools keep two files, 
 as these:
 
 ```
-Garden.kladodraw
-Garden (conflicted copy).kladodraw
+System design.kladodraw
+System design (conflicted copy).kladodraw
 ```
 
 Kladodraw notices the second file and offers to merge it. Click **Merge** to bring
