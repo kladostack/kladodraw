@@ -57,6 +57,28 @@ test("rename, list, and switch drawings", async ({ app, page }) => {
   expect(app.titles()).toEqual(["Three.kladodraw", "Two.kladodraw"]);
 });
 
+test("find a drawing in a long list", async ({ app, page }) => {
+  const titles = Array.from({ length: 60 }, (_, index) => `Sketch ${index + 1}`);
+  app.prepare(Object.fromEntries(["Café network plan", "Garden", ...titles].map((title) => [title, drawing()])), "Garden.kladodraw");
+  await page.goto(await app.start());
+  await page.getByTitle("Show all drawings").click();
+  const dialog = page.getByRole("dialog", { name: "Drawings on this computer" });
+  const rows = dialog.getByRole("list", { name: "Drawings" }).getByRole("listitem");
+  await expect(rows).toHaveCount(62);
+  await expect(dialog.getByRole("button", { name: "New drawing" })).toBeInViewport({ ratio: 1 });
+  const before = await dialog.boundingBox();
+  const search = dialog.getByRole("searchbox", { name: "Search drawings" });
+  await expect(search).toBeFocused();
+  await page.keyboard.type("nothing like this");
+  await expect(rows).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText("No drawing has this name.");
+  expect(await dialog.boundingBox()).toEqual(before);
+  await search.fill("PLAN cafe");
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole("button", { name: /^Café network plan/ }).click();
+  await expect(page).toHaveTitle("Café network plan - Kladodraw");
+});
+
 test("opening a drawing does not change its file", async ({ app, page }) => {
   const content = drawing(rectangle("a"));
   app.prepare({ Plan: content }, "Plan.kladodraw");

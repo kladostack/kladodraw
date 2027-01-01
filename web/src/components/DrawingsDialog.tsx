@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "../api";
 import type { Drawing, GoogleState } from "../api";
-import { titleOf } from "../names";
+import { matchesSearch, titleOf } from "../names";
 import { Modal } from "./Modal";
 
 interface Props {
@@ -25,6 +25,8 @@ export const DrawingsDialog = (props: Props) => {
   const [drawings, setDrawings] = useState<Drawing[] | null>(null);
   const [google, setGoogle] = useState<GoogleState | null>(null);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const found = drawings?.filter(({ name }) => matchesSearch(titleOf(name), search));
   const { place, isDrive, open, onOpen, onRename, onNew, onChangeFolder, onClose } = props;
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export const DrawingsDialog = (props: Props) => {
   }, [isDrive]);
 
   return (
-    <Modal title={isDrive ? "Drawings in Google Drive" : "Drawings on this computer"} onClose={onClose}>
+    <Modal title={isDrive ? "Drawings in Google Drive" : "Drawings on this computer"} isLarge onClose={onClose}>
       {props.storageSwitch}
       <div className="place">
         {!isDrive && (
@@ -77,8 +79,19 @@ export const DrawingsDialog = (props: Props) => {
             : "There are no drawings in this folder yet."}
         </p>
       )}
+      {!!drawings?.length && (
+        <input
+          type="search"
+          placeholder="Search drawings"
+          aria-label="Search drawings"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          autoFocus
+        />
+      )}
+      {!!drawings?.length && !found?.length && <p role="status">No drawing has this name.</p>}
       <ul className="rows" aria-label="Drawings">
-        {drawings?.map(({ name, modified, waiting }) => (
+        {found?.map(({ name, modified, waiting }) => (
           <li key={name}>
             <button type="button" aria-current={name === open} onClick={() => onOpen(name)}>
               <span>{titleOf(name)}</span>

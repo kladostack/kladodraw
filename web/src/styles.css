@@ -209,6 +209,36 @@ body,
   border-radius: 0.75rem;
 }
 
+.modal.large {
+  width: min(60rem, calc(100vw - 2rem));
+  height: min(50rem, calc(100vh - 2rem));
+  max-height: none;
+}
+
+/* The list takes the space that is left, so the dialog keeps its size. */
+.modal.large[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.large .rows {
+  min-height: 0;
+  max-height: none;
+}
+
+.modal.large > :not(.rows) {
+  flex: none;
+}
+
+.modal.large footer {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+.modal.large input {
+  margin-top: 0.75rem;
+}
+
 .modal::backdrop {
   background: rgb(0 0 0 / 40%);
 }

@@ -42,3 +42,12 @@ export const copiesOf = (name: string, names: readonly string[]) =>
     const kind = COPY_NAMES.find(({ ending }) => titleOf(candidate).replace(ending, "") === titleOf(name));
     return candidate !== name && kind ? [{ name: candidate, isCertain: kind.isCertain }] : [];
   });
+
+/** Ignores case and accents. Some systems also store an accent as its own letter. */
+const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Whether a title has every word of the search, in any order. */
+export const matchesSearch = (title: string, search: string) => {
+  const text = plain(title);
+  return plain(search).split(/\s+/).every((word) => text.includes(word));
+};

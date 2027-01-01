@@ -4,11 +4,13 @@ import type { ReactNode } from "react";
 interface Props {
   title: string;
   children: ReactNode;
+  /** For a long list. */
+  isLarge?: boolean;
   /** Leave it out when the user has to make a choice first. */
   onClose?: () => void;
 }
 
-export const Modal = ({ title, children, onClose }: Props) => {
+export const Modal = ({ title, children, isLarge, onClose }: Props) => {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -20,7 +22,7 @@ export const Modal = ({ title, children, onClose }: Props) => {
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={isLarge ? "modal large" : "modal"}
       aria-label={title}
       // The browser turns Escape into "cancel", so no key listener is needed.
       onCancel={(event) => {
