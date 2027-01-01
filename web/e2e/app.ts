@@ -38,7 +38,8 @@ export class App {
     const run = { output: "", exited: new Promise<void>((resolve) => started.once("exit", () => resolve())) };
     started.stdout!.on("data", (chunk) => (run.output += chunk));
     const opened = async () => {
-      await expect.poll(() => fs.readFileSync(links, "utf8")).toContain("\n");
+      // A running copy of another build gets a few seconds to save and stop first.
+      await expect.poll(() => fs.readFileSync(links, "utf8"), { timeout: 15_000 }).toContain("\n");
       return fs.readFileSync(links, "utf8").trim();
     };
     return { ...run, log: () => run.output, process: started, link: await opened() };
