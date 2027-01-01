@@ -563,6 +563,9 @@ const gesture: Gesture = {
   initialScale: null,
 };
 
+/** Keeps things apart that are added one after the other, in pixels. */
+const INSERT_SHIFT = 20;
+
 /** The size of an element that is dragged from the toolbar. */
 const DROPPED_SIZE = {
   rectangle: { width: 140, height: 80 },
@@ -752,6 +755,7 @@ class App extends React.Component<AppProps, AppState> {
         resetCursor: this.resetCursor,
         updateFrameRendering: this.updateFrameRendering,
         toggleSidebar: this.toggleSidebar,
+        getInsertPosition: this.getInsertPosition,
         onChange: (cb) => this.onChangeEmitter.on(cb),
         onPointerDown: (cb) => this.onPointerDownEmitter.on(cb),
         onPointerUp: (cb) => this.onPointerUpEmitter.on(cb),
@@ -1845,7 +1849,7 @@ class App extends React.Component<AppProps, AppState> {
   public onInsertElements = (elements: readonly KladodrawElement[]) => {
     this.addElementsFromPasteOrLibrary({
       elements,
-      position: "center",
+      position: this.props.addByDragOnly ? this.getInsertPosition() : "center",
       files: null,
     });
   };
@@ -4697,7 +4701,7 @@ class App extends React.Component<AppProps, AppState> {
     if (!isLinearElementType(nextActiveTool.type)) {
       this.setState({ suggestedBindings: [] });
     }
-    if (nextActiveTool.type === "image" && !this.props.addByDragOnly) {
+    if (nextActiveTool.type === "image") {
       this.onImageAction({
         insertOnCanvasDirectly:
           (tool.type === "image" && tool.insertOnCanvasDirectly) ?? false,
@@ -6558,10 +6562,6 @@ class App extends React.Component<AppProps, AppState> {
         this.scene.getElement(this.state.pendingImageElementId);
 
       if (!pendingImageElement) {
-        if (this.props.addByDragOnly) {
-          const { x, y } = pointerDownState.origin;
-          this.selectElementAt(x, y);
-        }
         return;
       }
 
@@ -7433,25 +7433,11 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   /** Adds an element of this type with a default size, centered at a place. */
-  private addDroppedTool = async (
+  private addDroppedTool = (
     tool: DraggableTool,
     sceneX: number,
     sceneY: number,
   ) => {
-    if (tool === "image") {
-      const file = await fileOpen({
-        description: "Image",
-        extensions: Object.keys(
-          IMAGE_MIME_TYPES,
-        ) as (keyof typeof IMAGE_MIME_TYPES)[],
-      });
-      const image = this.createImageElement({ sceneX, sceneY });
-      this.insertImageElement(image, file);
-      this.initializeImageDimensions(image);
-      this.finishDroppedTool(image);
-      return;
-    }
-
     const { width, height } = DROPPED_SIZE[tool];
     const [x, y] = getGridPoint(
       sceneX - width / 2,
@@ -7484,6 +7470,33 @@ class App extends React.Component<AppProps, AppState> {
     });
     this.scene.insertElement(element);
     this.finishDroppedTool(element);
+  };
+
+  private lastInsert = { x: NaN, y: NaN, count: 0 };
+
+  /**
+   * Where something is added without dragging it. That is the middle of the
+   * canvas beside an open panel, and a bit further when it was used before.
+   */
+  public getInsertPosition = (): { clientX: number; clientY: number } => {
+    const { width, height, offsetLeft, offsetTop } = this.state;
+    const { right = 0 } = this.getEditorUIOffsets();
+    // a panel can cover everything in a narrow window
+    const clientX = offsetLeft + (right < width / 2 ? width - right : width) / 2;
+    const clientY = offsetTop + height / 2;
+    const { x, y } = viewportCoordsToSceneCoords(
+      { clientX, clientY },
+      this.state,
+    );
+    const { lastInsert } = this;
+    const isSamePlace =
+      pointDistance(pointFrom(x, y), pointFrom(lastInsert.x, lastInsert.y)) < 1;
+    const count = isSamePlace ? (lastInsert.count + 1) % 10 : 0;
+    this.lastInsert = { x, y, count };
+    return {
+      clientX: clientX + count * INSERT_SHIFT,
+      clientY: clientY + count * INSERT_SHIFT,
+    };
   };
 
   private finishDroppedTool = (element: KladodrawElement) => {
@@ -10100,6 +10113,22 @@ class App extends React.Component<AppProps, AppState> {
         ) as (keyof typeof IMAGE_MIME_TYPES)[],
       });
 
+      if (this.props.addByDragOnly) {
+        const place = viewportCoordsToSceneCoords(
+          this.getInsertPosition(),
+          this.state,
+        );
+        const image = this.createImageElement({
+          sceneX: place.x,
+          sceneY: place.y,
+          addToFrameUnderCursor: false,
+        });
+        this.insertImageElement(image, imageFile);
+        this.initializeImageDimensions(image);
+        this.finishDroppedTool(image);
+        return;
+      }
+
       const imageElement = this.createImageElement({
         sceneX: x,
         sceneY: y,
@@ -10409,13 +10438,7 @@ class App extends React.Component<AppProps, AppState> {
         event.target instanceof HTMLCanvasElement &&
         isDraggableTool(tool)
       ) {
-        try {
-          await this.addDroppedTool(tool, x, y);
-        } catch (error: any) {
-          if (error.name !== "AbortError") {
-            this.setState({ errorMessage: error.message });
-          }
-        }
+        this.addDroppedTool(tool, x, y);
       }
       return;
     }

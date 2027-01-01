@@ -49,9 +49,6 @@ const getHints = ({
     return t("hints.eraserRevert");
   }
   if (app.props.addByDragOnly && !multiMode && !appState.editingTextElement) {
-    if (activeTool.type === "image") {
-      return t("hints.dragImage");
-    }
     if (activeTool.type === "custom" && activeTool.customType === "icon") {
       return t("hints.dragIcon");
     }

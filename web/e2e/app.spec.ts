@@ -236,6 +236,17 @@ test("load icons from a ZIP file, drag one to the drawing, and restart", async (
   await canvas(page).click({ position: { x: 500, y: 500 } });
   await page.waitForTimeout(1500); // longer than the autosave delay
   expect(app.shapes("Plan")).toHaveLength(0);
+  // two taps of a pen, a few pixels apart
+  const pen = await page.context().newCDPSession(page);
+  const { x, y } = (await bar.boundingBox())!;
+  for (const shift of [12, 20]) {
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await pen.send("Input.dispatchMouseEvent", { type, x: x + shift, y: y + shift, button: "left", clickCount: 1, pointerType: "pen" });
+    }
+  }
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => app.shapes("Plan")).toHaveLength(0);
   await bar.dragTo(canvas(page), { targetPosition: { x: 500, y: 400 } });
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
   const pixel = () =>
@@ -319,16 +330,16 @@ test("drag tools from the toolbar, and click to see properties", async ({ app, p
   await tool("rectangle").dragTo(canvas(page), { targetPosition: { x: 500, y: 300 } });
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "rectangle", width: 140, height: 80 }]);
 
-  await tool("image").click(); // no file dialog
-  await expect(properties).toContainText("Opacity");
   const chooser = page.waitForEvent("filechooser");
-  await tool("image").dragTo(canvas(page), { targetPosition: { x: 800, y: 500 } });
+  await tool("image").click();
   const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") });
   await expect.poll(() => app.shapes("Plan").map(({ type }) => type)).toEqual(["rectangle", "image"]);
 
+  await expect(properties).toContainText("Opacity"); // it is selected
+
   await tool("text").click();
-  await canvas(page).click({ position: { x: 500, y: 550 } });
+  await canvas(page).click({ position: { x: 500, y: 650 } });
   await page.keyboard.type("Hello");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{}, {}, { type: "text", text: "Hello" }]);

@@ -140,6 +140,7 @@ export const Editor = (props: Props) => {
   const editorRef = useRef<KladodrawImperativeAPI | null>(null);
   editorRef.current = editor;
   const draggedIcon = useRef<Icon | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
   const shownTheme = useRef(theme);
@@ -284,6 +285,15 @@ export const Editor = (props: Props) => {
   }, []);
 
   /** Icons are handled here. Everything else that is dropped goes to the engine. */
+  const addIcon = useCallback(
+    (icon: Icon, place: { clientX: number; clientY: number }) => {
+      // so that the keyboard works on the new icon and not on the list
+      canvasRef.current?.querySelector<HTMLElement>(".kladodraw")?.focus();
+      placeIcon(editor!, icon, place).catch(() => editor!.setToast({ message: "The icon could not be added." }));
+    },
+    [editor],
+  );
+
   const onDrop = (event: DragEvent) => {
     if (!event.dataTransfer.types.includes(ICON_TYPE)) {
       return;
@@ -293,9 +303,7 @@ export const Editor = (props: Props) => {
     const icon = draggedIcon.current;
     draggedIcon.current = null;
     if (editor && icon && !isReadOnly && event.target instanceof HTMLCanvasElement) {
-      // so that the keyboard works on the new icon and not on the list
-      event.currentTarget.querySelector<HTMLElement>(".kladodraw")?.focus();
-      placeIcon(editor, icon, event).catch(() => editor.setToast({ message: "The icon could not be added." }));
+      addIcon(icon, event);
     }
   };
 
@@ -377,7 +385,7 @@ export const Editor = (props: Props) => {
         </div>
       )}
       <div className="workspace">
-        <div className="canvas" onDropCapture={onDrop}>
+        <div className="canvas" ref={canvasRef} onDropCapture={onDrop}>
           <Kladodraw
             {...callbacks}
             kladodrawAPI={setEditor}
@@ -392,7 +400,13 @@ export const Editor = (props: Props) => {
           >
             {menu}
             <DefaultSidebar docked showTitle />
-            {editor && !isReadOnly && <CustomIcons editor={editor} onDrag={onDragIcon} />}
+            {editor && !isReadOnly && (
+              <CustomIcons
+                editor={editor}
+                onDrag={onDragIcon}
+                onAdd={(icon) => addIcon(icon, editor.getInsertPosition())}
+              />
+            )}
           </Kladodraw>
           <div className="title">
             <button type="button" title="Show all drawings" onClick={() => onMenu("drawings")}>

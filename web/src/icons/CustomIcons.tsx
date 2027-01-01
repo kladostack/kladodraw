@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, KeyboardEvent } from "react";
-import { Sidebar } from "@kladodraw/kladodraw";
+import { Sidebar, useDoubleTap } from "@kladodraw/kladodraw";
 import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
 import { asIconSet, loadIcons } from "./icon-set";
@@ -126,9 +126,12 @@ const SetView = ({ set, query, onRemove, ...picking }: {
 interface Props {
   editor: KladodrawImperativeAPI;
   onDrag: (icon: Icon) => void;
+  /** Adds the icon in the middle of the canvas. */
+  onAdd: (icon: Icon) => void;
 }
 
-const Panel = ({ editor, onDrag }: Props) => {
+const Panel = ({ editor, onDrag, onAdd }: Props) => {
+  const isDoubleTap = useDoubleTap();
   const [picked, setPicked] = useState<Icon | null>(null);
   const [sets, setSets] = useState<IconSet[] | null>(null);
   const [query, setQuery] = useState("");
@@ -165,8 +168,12 @@ const Panel = ({ editor, onDrag }: Props) => {
     [editor],
   );
 
-  /** Shows the properties that the icon gets when it is dragged to the canvas. */
+  /** Shows the properties that the icon gets. The second tap adds it. */
   const pick = (icon: Icon) => {
+    if (isDoubleTap(icon)) {
+      onAdd(icon);
+      return;
+    }
     editor.setActiveTool({ type: "custom", customType: "icon" });
     setPicked(icon);
   };

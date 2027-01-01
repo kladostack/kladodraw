@@ -13,7 +13,7 @@ const idOf = async (dataURL: string) => {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("") as FileId;
 };
 
-/** Adds an icon as a normal image, with its center where it was dropped. */
+/** Adds an icon as a normal image, with its center at this place. */
 export const placeIcon = async (
   editor: KladodrawImperativeAPI,
   icon: Icon,

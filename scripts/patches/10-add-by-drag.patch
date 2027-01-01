@@ -46,10 +46,13 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
    bindOrUnbindLinearElements,
    fixBindingsAfterDeletion,
    fixBindingsAfterDuplication,
-@@ -559,6 +562,15 @@ const gesture: Gesture = {
+@@ -559,6 +562,18 @@ const gesture: Gesture = {
    initialScale: null,
  };
  
++/** Keeps things apart that are added one after the other, in pixels. */
++const INSERT_SHIFT = 20;
++
 +/** The size of an element that is dragged from the toolbar. */
 +const DROPPED_SIZE = {
 +  rectangle: { width: 140, height: 80 },
@@ -62,26 +65,23 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
  class App extends React.Component<AppProps, AppState> {
    canvas: AppClassProperties["canvas"];
    interactiveCanvas: AppClassProperties["interactiveCanvas"] = null;
-@@ -4681,7 +4693,7 @@ class App extends React.Component<AppProps, AppState> {
-     if (!isLinearElementType(nextActiveTool.type)) {
-       this.setState({ suggestedBindings: [] });
-     }
--    if (nextActiveTool.type === "image") {
-+    if (nextActiveTool.type === "image" && !this.props.addByDragOnly) {
-       this.onImageAction({
-         insertOnCanvasDirectly:
-           (tool.type === "image" && tool.insertOnCanvasDirectly) ?? false,
-@@ -6541,6 +6553,10 @@ class App extends React.Component<AppProps, AppState> {
-         this.scene.getElement(this.state.pendingImageElementId);
- 
-       if (!pendingImageElement) {
-+        if (this.props.addByDragOnly) {
-+          const { x, y } = pointerDownState.origin;
-+          this.selectElementAt(x, y);
-+        }
-         return;
-       }
- 
+@@ -739,6 +754,7 @@ class App extends React.Component<AppProps, AppState> {
+         resetCursor: this.resetCursor,
+         updateFrameRendering: this.updateFrameRendering,
+         toggleSidebar: this.toggleSidebar,
++        getInsertPosition: this.getInsertPosition,
+         onChange: (cb) => this.onChangeEmitter.on(cb),
+         onPointerDown: (cb) => this.onPointerDownEmitter.on(cb),
+         onPointerUp: (cb) => this.onPointerUpEmitter.on(cb),
+@@ -1832,7 +1848,7 @@ class App extends React.Component<AppProps, AppState> {
+   public onInsertElements = (elements: readonly KladodrawElement[]) => {
+     this.addElementsFromPasteOrLibrary({
+       elements,
+-      position: "center",
++      position: this.props.addByDragOnly ? this.getInsertPosition() : "center",
+       files: null,
+     });
+   };
 @@ -6566,6 +6582,12 @@ class App extends React.Component<AppProps, AppState> {
          pointerDownState,
        );
@@ -95,7 +95,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
        setCursorForShape(this.interactiveCanvas, this.state);
      } else if (
        this.state.activeTool.type === TOOL_TYPE.frame ||
-@@ -7346,6 +7368,148 @@ class App extends React.Component<AppProps, AppState> {
+@@ -7346,6 +7368,161 @@ class App extends React.Component<AppProps, AppState> {
      );
    }
  
@@ -159,25 +159,11 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
 +  };
 +
 +  /** Adds an element of this type with a default size, centered at a place. */
-+  private addDroppedTool = async (
++  private addDroppedTool = (
 +    tool: DraggableTool,
 +    sceneX: number,
 +    sceneY: number,
 +  ) => {
-+    if (tool === "image") {
-+      const file = await fileOpen({
-+        description: "Image",
-+        extensions: Object.keys(
-+          IMAGE_MIME_TYPES,
-+        ) as (keyof typeof IMAGE_MIME_TYPES)[],
-+      });
-+      const image = this.createImageElement({ sceneX, sceneY });
-+      this.insertImageElement(image, file);
-+      this.initializeImageDimensions(image);
-+      this.finishDroppedTool(image);
-+      return;
-+    }
-+
 +    const { width, height } = DROPPED_SIZE[tool];
 +    const [x, y] = getGridPoint(
 +      sceneX - width / 2,
@@ -212,6 +198,33 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
 +    this.finishDroppedTool(element);
 +  };
 +
++  private lastInsert = { x: NaN, y: NaN, count: 0 };
++
++  /**
++   * Where something is added without dragging it. That is the middle of the
++   * canvas beside an open panel, and a bit further when it was used before.
++   */
++  public getInsertPosition = (): { clientX: number; clientY: number } => {
++    const { width, height, offsetLeft, offsetTop } = this.state;
++    const { right = 0 } = this.getEditorUIOffsets();
++    // a panel can cover everything in a narrow window
++    const clientX = offsetLeft + (right < width / 2 ? width - right : width) / 2;
++    const clientY = offsetTop + height / 2;
++    const { x, y } = viewportCoordsToSceneCoords(
++      { clientX, clientY },
++      this.state,
++    );
++    const { lastInsert } = this;
++    const isSamePlace =
++      pointDistance(pointFrom(x, y), pointFrom(lastInsert.x, lastInsert.y)) < 1;
++    const count = isSamePlace ? (lastInsert.count + 1) % 10 : 0;
++    this.lastInsert = { x, y, count };
++    return {
++      clientX: clientX + count * INSERT_SHIFT,
++      clientY: clientY + count * INSERT_SHIFT,
++    };
++  };
++
 +  private finishDroppedTool = (element: KladodrawElement) => {
 +    this.store.shouldCaptureIncrement();
 +    resetCursor(this.interactiveCanvas);
@@ -244,7 +257,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
    private handleTextOnPointerDown = (
      event: React.PointerEvent<HTMLElement>,
      pointerDownState: PointerDownState,
-@@ -7592,6 +7756,59 @@ class App extends React.Component<AppProps, AppState> {
+@@ -7592,6 +7769,59 @@ class App extends React.Component<AppProps, AppState> {
      return element;
    };
  
@@ -304,7 +317,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
    private handleLinearElementOnPointerDown = (
      event: React.PointerEvent<HTMLElement>,
      elementType: KladodrawLinearElement["type"],
-@@ -7669,64 +7886,11 @@ class App extends React.Component<AppProps, AppState> {
+@@ -7669,64 +7899,11 @@ class App extends React.Component<AppProps, AppState> {
          y: gridY,
        });
  
@@ -374,7 +387,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
        this.setState((prevState) => {
          const nextSelectedElementIds = {
            ...prevState.selectedElementIds,
-@@ -7739,10 +7903,8 @@ class App extends React.Component<AppProps, AppState> {
+@@ -7739,10 +7916,8 @@ class App extends React.Component<AppProps, AppState> {
            ),
          };
        });
@@ -385,7 +398,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
        });
        const boundElement = getHoveredElementForBinding(
          pointerDownState.origin,
-@@ -8941,6 +9103,18 @@ class App extends React.Component<AppProps, AppState> {
+@@ -8941,6 +9116,18 @@ class App extends React.Component<AppProps, AppState> {
          childEvent,
        );
  
@@ -404,7 +417,30 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
        if (newElement?.type === "freedraw") {
          const pointerCoords = viewportCoordsToSceneCoords(
            childEvent,
-@@ -10209,6 +10383,27 @@ class App extends React.Component<AppProps, AppState> {
+@@ -9910,6 +10097,22 @@ class App extends React.Component<AppProps, AppState> {
+         ) as (keyof typeof IMAGE_MIME_TYPES)[],
+       });
+ 
++      if (this.props.addByDragOnly) {
++        const place = viewportCoordsToSceneCoords(
++          this.getInsertPosition(),
++          this.state,
++        );
++        const image = this.createImageElement({
++          sceneX: place.x,
++          sceneY: place.y,
++          addToFrameUnderCursor: false,
++        });
++        this.insertImageElement(image, imageFile);
++        this.initializeImageDimensions(image);
++        this.finishDroppedTool(image);
++        return;
++      }
++
+       const imageElement = this.createImageElement({
+         sceneX: x,
+         sceneY: y,
+@@ -10209,6 +10412,21 @@ class App extends React.Component<AppProps, AppState> {
    };
  
    private handleAppOnDrop = async (event: React.DragEvent<HTMLDivElement>) => {
@@ -418,13 +454,7 @@ diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
 +        event.target instanceof HTMLCanvasElement &&
 +        isDraggableTool(tool)
 +      ) {
-+        try {
-+          await this.addDroppedTool(tool, x, y);
-+        } catch (error: any) {
-+          if (error.name !== "AbortError") {
-+            this.setState({ errorMessage: error.message });
-+          }
-+        }
++        this.addDroppedTool(tool, x, y);
 +      }
 +      return;
 +    }
@@ -443,14 +473,11 @@ diff --git a/kladodraw/components/HintViewer.tsx b/kladodraw/components/HintView
  import "./HintViewer.scss";
  import { isNodeInFlowchart } from "../element/flowchart";
  import { isGridModeEnabled } from "../snapping";
-@@ -46,6 +47,17 @@ const getHints = ({
+@@ -46,6 +47,14 @@ const getHints = ({
    if (isEraserActive(appState)) {
      return t("hints.eraserRevert");
    }
 +  if (app.props.addByDragOnly && !multiMode && !appState.editingTextElement) {
-+    if (activeTool.type === "image") {
-+      return t("hints.dragImage");
-+    }
 +    if (activeTool.type === "custom" && activeTool.customType === "icon") {
 +      return t("hints.dragIcon");
 +    }
@@ -469,25 +496,34 @@ diff --git a/kladodraw/components/LibraryMenuItems.tsx b/kladodraw/components/Li
  import React, {
    useCallback,
    useEffect,
-@@ -59,6 +60,7 @@ export default function LibraryMenuItems({
+@@ -25,6 +26,7 @@ import {
+   LibraryMenuSectionGrid,
+ } from "./LibraryMenuSection";
+ import { useScrollPosition } from "../hooks/useScrollPosition";
++import { useDoubleTap } from "../hooks/useDoubleTap";
+ import { useLibraryCache } from "../hooks/useLibraryItemSvg";
+ 
+ import "./LibraryMenuItems.scss";
+@@ -59,6 +61,8 @@ export default function LibraryMenuItems({
    selectedItems: LibraryItem["id"][];
    onSelectItems: (id: LibraryItem["id"][]) => void;
  }) {
 +  const { addByDragOnly } = useAppProps();
++  const isDoubleTap = useDoubleTap();
    const libraryContainerRef = useRef<HTMLDivElement>(null);
    const scrollPosition = useScrollPosition<HTMLDivElement>(libraryContainerRef);
  
-@@ -191,11 +193,11 @@ export default function LibraryMenuItems({
+@@ -191,11 +195,11 @@ export default function LibraryMenuItems({
  
    const onItemClick = useCallback(
      (id: LibraryItem["id"] | null) => {
 -      if (id) {
-+      if (id && !addByDragOnly) {
++      if (id && (!addByDragOnly || isDoubleTap(id))) {
          onInsertLibraryItems(getInsertedElements(id));
        }
      },
 -    [getInsertedElements, onInsertLibraryItems],
-+    [addByDragOnly, getInsertedElements, onInsertLibraryItems],
++    [addByDragOnly, getInsertedElements, isDoubleTap, onInsertLibraryItems],
    );
  
    const itemsRenderedPerBatch =
@@ -538,6 +574,33 @@ diff --git a/kladodraw/element/showSelectedShapeActions.ts b/kladodraw/element/s
          (appState.editingTextElement ||
            (appState.activeTool.type !== "selection" &&
              appState.activeTool.type !== "eraser" &&
+diff --git a/kladodraw/hooks/useDoubleTap.ts b/kladodraw/hooks/useDoubleTap.ts
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/hooks/useDoubleTap.ts
+@@ -0,0 +1,22 @@
++import { useCallback, useRef } from "react";
++
++/** The usual time for a double click, in milliseconds. */
++const DOUBLE_TAP_TIMEOUT = 500;
++
++/**
++ * Tells whether a click is the second one on the same item. Call it for each
++ * click. The browser's own double click misses two taps of a pen that are a few
++ * pixels apart.
++ */
++export const useDoubleTap = () => {
++  const last = useRef<{ item: unknown; time: number } | null>(null);
++  return useCallback((item: unknown): boolean => {
++    const time = performance.now();
++    const isSecond =
++      last.current !== null &&
++      last.current.item === item &&
++      time - last.current.time < DOUBLE_TAP_TIMEOUT;
++    last.current = isSecond ? null : { item, time };
++    return isSecond;
++  }, []);
++};
 diff --git a/kladodraw/index.tsx b/kladodraw/index.tsx
 --- a/kladodraw/index.tsx
 +++ b/kladodraw/index.tsx
@@ -557,16 +620,23 @@ diff --git a/kladodraw/index.tsx b/kladodraw/index.tsx
            renderTopRightUI={renderTopRightUI}
            langCode={langCode}
            viewModeEnabled={viewModeEnabled}
+@@ -276,6 +278,7 @@ export { Button } from "./components/Button";
+ export { Footer };
+ export { MainMenu };
+ export { useDevice } from "./components/App";
++export { useDoubleTap } from "./hooks/useDoubleTap";
+ export { WelcomeScreen };
+ export { LiveCollaborationTrigger };
+ export { Stats } from "./components/Stats";
 diff --git a/kladodraw/locales/en.json b/kladodraw/locales/en.json
 --- a/kladodraw/locales/en.json
 +++ b/kladodraw/locales/en.json
-@@ -322,6 +322,9 @@
+@@ -322,6 +322,8 @@
    "hints": {
      "dismissSearch": "Escape to dismiss search",
      "canvasPanning": "To move canvas, hold mouse wheel or spacebar while dragging, or use the hand tool",
 +    "addByDrag": "Drag on the canvas to draw, or drag the tool from the toolbar to the canvas",
-+    "dragImage": "Drag the tool from the toolbar to where the image should be",
-+    "dragIcon": "Drag the icon to the canvas to add it",
++    "dragIcon": "Drag the icon to the canvas, or double-click it, to add it",
      "linearElement": "Click to start multiple points, drag for single line",
      "arrowTool": "Click to start multiple points, drag for single line. Press {{arrowShortcut}} again to change arrow type.",
      "freeDraw": "Click and drag, release when you're finished",
@@ -585,7 +655,7 @@ diff --git a/kladodraw/scene/comparisons.ts b/kladodraw/scene/comparisons.ts
  
  export const hasStrokeWidth = (type: ElementOrToolType) =>
    type === "rectangle" ||
-@@ -42,3 +45,18 @@ export const canChangeRoundness = (type: ElementOrToolType) =>
+@@ -42,3 +45,17 @@ export const canChangeRoundness = (type: ElementOrToolType) =>
  export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";
  
  export const canHaveArrowheads = (type: ElementOrToolType) => type === "arrow";
@@ -596,7 +666,6 @@ diff --git a/kladodraw/scene/comparisons.ts b/kladodraw/scene/comparisons.ts
 +  "ellipse",
 +  "arrow",
 +  "line",
-+  "image",
 +] as const;
 +
 +export type DraggableTool = typeof DRAGGABLE_TOOLS[number];
@@ -608,7 +677,7 @@ diff --git a/kladodraw/tests/addByDrag.test.tsx b/kladodraw/tests/addByDrag.test
 new file mode 100644
 --- /dev/null
 +++ b/kladodraw/tests/addByDrag.test.tsx
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,192 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Kladodraw } from "../index";
@@ -656,7 +725,7 @@ new file mode 100644
 +    },
 +  );
 +
-+  it.each(["rectangle", "line", "arrow", "image"] as const)(
++  it.each(["rectangle", "line", "arrow"] as const)(
 +    "a click with the %s tool on a shape selects the shape",
 +    (tool) => {
 +      const shape = box();
@@ -677,11 +746,28 @@ new file mode 100644
 +    expect(alive()).toMatchObject([{ type: "rectangle", width: 100, height: 60 }]);
 +  });
 +
-+  it("does not ask for a file when the image tool is clicked", () => {
-+    const open = vi.spyOn(filesystem, "fileOpen").mockResolvedValue(undefined as any);
-+    UI.clickTool("image");
-+    expect(open).not.toHaveBeenCalled();
-+    expect(h.state.activeTool.type).toBe("image");
++  it("asks for a file when the image tool is clicked, and adds it in the middle", async () => {
++    const open = vi.spyOn(filesystem, "fileOpen").mockResolvedValue(await API.loadFile("./fixtures/deer.png"));
++    // the test environment cannot read images
++    const read = vi.spyOn(h.app as any, "initializeImage").mockResolvedValue(null);
++    await act(async () => UI.clickTool("image"));
++    expect(open).toHaveBeenCalledTimes(1);
++    await waitFor(() => expect(alive()).toMatchObject([{ type: "image" }]));
++    expect(h.state.selectedElementIds).toEqual({ [alive()[0].id]: true });
++    expect(h.state.activeTool.type).toBe("selection");
++    open.mockRestore();
++    read.mockRestore();
++  });
++
++  it("asks again after the file dialog was cancelled, also with a locked tool", async () => {
++    const open = vi.spyOn(filesystem, "fileOpen").mockRejectedValue(new DOMException("cancelled", "AbortError"));
++    API.setAppState({ activeTool: { ...h.state.activeTool, locked: true } });
++    for (const times of [1, 2]) {
++      await act(async () => UI.clickTool("image"));
++      expect(open).toHaveBeenCalledTimes(times);
++      expect(h.state.activeTool.type).toBe("selection");
++    }
++    expect(alive()).toHaveLength(0);
 +    open.mockRestore();
 +  });
 +
@@ -719,23 +805,60 @@ new file mode 100644
 +    expect(h.state.editingTextElement).toMatchObject({ type: "text" });
 +  });
 +
-+  it("does not add a library item with a click", async () => {
-+    await act(async () => {
-+      await h.app.library.setLibrary([{ id: "item", status: "unpublished", created: 1, elements: [box()] }]);
-+      h.app.toggleSidebar({ name: "default", tab: "library" });
++  describe("a library item", () => {
++    let now = 0;
++    let items: Element[];
++    const tap = (item: Element, pause: number) => {
++      now += pause;
++      fireEvent.click(item);
++    };
++
++    beforeEach(async () => {
++      vi.spyOn(performance, "now").mockImplementation(() => now);
++      await act(async () => {
++        await h.app.library.setLibrary(
++          ["one", "two"].map((id) => ({ id, status: "unpublished", created: 1, elements: [box()] })),
++        );
++        h.app.toggleSidebar({ name: "default", tab: "library" });
++      });
++      items = await waitFor(() => {
++        const found = [...document.querySelectorAll(".library-unit__active .library-unit__dragger")];
++        expect(found).toHaveLength(2);
++        return found;
++      });
 +    });
-+    const item = await waitFor(() => {
-+      const found = document.querySelector(".library-unit__active .library-unit__dragger");
-+      expect(found).not.toBeNull();
-+      return found!;
++    afterEach(() => void vi.restoreAllMocks());
++
++    it("is not added with a click, slow clicks, or clicks on two items", () => {
++      tap(items[0], 1000);
++      tap(items[0], 600);
++      tap(items[1], 100);
++      expect(alive()).toHaveLength(0);
 +    });
-+    fireEvent.click(item);
-+    expect(alive()).toHaveLength(0);
++
++    it("is added once with two or three quick taps, as one step to undo", () => {
++      tap(items[0], 1000);
++      tap(items[0], 200);
++      tap(items[0], 200);
++      expect(alive()).toMatchObject([{ type: "rectangle" }]);
++      Keyboard.undo();
++      expect(alive()).toHaveLength(0);
++    });
++
++    it("does not hide the one that was added before", () => {
++      // the panel closes here, and would move the middle
++      act(() => void h.app.toggleSidebar({ name: null }));
++      act(() => h.app.onInsertElements([box()]));
++      act(() => h.app.onInsertElements([box()]));
++      const [first, second] = alive();
++      expect([second.x - first.x, second.y - first.y]).toEqual([20, 20]);
++    });
 +  });
 +
 +  it("adds nothing when dropped on the toolbar, in view mode, or for an unknown tool", async () => {
 +    await drop("rectangle", 400, 20, screen.getByTestId("toolbar-rectangle"));
 +    await drop("eraser", 400, 300);
++    await drop("image", 400, 300);
 +    API.setAppState({ viewModeEnabled: true });
 +    await drop("rectangle", 400, 300);
 +    expect(alive()).toHaveLength(0);
@@ -743,22 +866,31 @@ new file mode 100644
 +
 +  it("marks only the tools that add something as draggable", () => {
 +    const draggable = (tool: string) => screen.getByTestId(`toolbar-${tool}`).closest("label")!.draggable;
-+    expect(["rectangle", "arrow", "line", "image"].every(draggable)).toBe(true);
-+    expect(["selection", "freedraw", "text", "eraser"].some(draggable)).toBe(false);
++    expect(["rectangle", "arrow", "line"].every(draggable)).toBe(true);
++    expect(["selection", "freedraw", "text", "eraser", "image"].some(draggable)).toBe(false);
 +  });
 +});
 diff --git a/kladodraw/types.ts b/kladodraw/types.ts
 --- a/kladodraw/types.ts
 +++ b/kladodraw/types.ts
-@@ -532,6 +532,11 @@ export interface KladodrawProps {
+@@ -532,6 +532,12 @@ export interface KladodrawProps {
      /** excludes the duplicated elements */
      prevElements: readonly KladodrawElement[],
    ) => KladodrawElement[] | void;
 +  /**
-+   * A click on a tool or on the canvas shows the properties, and shapes, lines,
-+   * and images are added by dragging. Text is still added with a click.
++   * A click on a tool or on the canvas shows the properties, and shapes and lines
++   * are added by dragging. Text is still added with a click. The image tool asks
++   * for a file at once. A double click or double tap adds a library item.
 +   */
 +  addByDragOnly?: boolean;
    renderTopRightUI?: (
      isMobile: boolean,
      appState: UIAppState,
+@@ -790,6 +796,7 @@ export interface KladodrawImperativeAPI {
+   setCursor: InstanceType<typeof App>["setCursor"];
+   resetCursor: InstanceType<typeof App>["resetCursor"];
+   toggleSidebar: InstanceType<typeof App>["toggleSidebar"];
++  getInsertPosition: InstanceType<typeof App>["getInsertPosition"];
+   /**
+    * Disables rendering of frames (including element clipping), but currently
+    * the frames are still interactive in edit mode. As such, this API should be

@@ -537,8 +537,9 @@ export interface KladodrawProps {
     prevElements: readonly KladodrawElement[],
   ) => KladodrawElement[] | void;
   /**
-   * A click on a tool or on the canvas shows the properties, and shapes, lines,
-   * and images are added by dragging. Text is still added with a click.
+   * A click on a tool or on the canvas shows the properties, and shapes and lines
+   * are added by dragging. Text is still added with a click. The image tool asks
+   * for a file at once. A double click or double tap adds a library item.
    */
   addByDragOnly?: boolean;
   renderTopRightUI?: (
@@ -799,6 +800,7 @@ export interface KladodrawImperativeAPI {
   setCursor: InstanceType<typeof App>["setCursor"];
   resetCursor: InstanceType<typeof App>["resetCursor"];
   toggleSidebar: InstanceType<typeof App>["toggleSidebar"];
+  getInsertPosition: InstanceType<typeof App>["getInsertPosition"];
   /**
    * Disables rendering of frames (including element clipping), but currently
    * the frames are still interactive in edit mode. As such, this API should be
