@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/kladostack/kladodraw/internal/config"
 )
@@ -203,6 +205,28 @@ func TestMissingFolderIsReported(t *testing.T) {
 	if w := b.want(b.do("GET", "/api/state", ""), 200); !strings.Contains(w.Body.String(), `"savedFolder"`) {
 		t.Fatalf("state = %s", w.Body)
 	}
+}
+
+func TestReplacedFolderIsClosedAfterItsLastRequest(t *testing.T) {
+	a := start(t)
+	a.choose()
+	old, done := a.server.use()
+	a.folder = t.TempDir()
+	a.choose()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := old.store.Create(t.Context(), "a.kladodraw", []byte("{}")); err != nil {
+		t.Fatalf("a running save failed: %v", err)
+	}
+	done()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := old.store.List(t.Context()); errors.Is(err, os.ErrClosed) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the old folder is still open")
+		}
+	}
+	a.want(a.do("GET", "/api/drawings", ""), 200)
 }
 
 func TestIconSets(t *testing.T) {

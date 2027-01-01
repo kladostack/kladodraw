@@ -53,7 +53,8 @@ export class App {
         HOME: this.home,
         USERPROFILE: this.home,
         XDG_CONFIG_HOME: path.join(this.home, "config"),
-        AppData: path.join(this.home, "config"),
+        // In capitals. With two spellings on Windows, Node keeps the first one in sort order.
+        APPDATA: path.join(this.home, "config"),
         KLADODRAW_TEST_GOOGLE: this.google,
         KLADODRAW_TEST_KEYCHAIN: this.keychain,
         KLADODRAW_TEST_VERSION: this.version,
@@ -171,3 +172,10 @@ export const rectangle = (id: string, x = 0) => ({
 });
 
 export const drawing = (...elements: object[]) => JSON.stringify({ type: "kladodraw", version: 2, elements });
+
+/** The dialog takes the focus a moment after it appears, and needs it for Escape. */
+export const closeHelp = async (page: Page) => {
+  await expect(page.locator(".Modal__content")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".HelpDialog")).toHaveCount(0);
+};
