@@ -53,7 +53,8 @@ export class App {
         HOME: this.home,
         USERPROFILE: this.home,
         XDG_CONFIG_HOME: path.join(this.home, "config"),
-        AppData: path.join(this.home, "config"),
+        // In capitals. With two spellings on Windows, Node keeps the first one in sort order.
+        APPDATA: path.join(this.home, "config"),
         KLADODRAW_TEST_GOOGLE: this.google,
         KLADODRAW_TEST_KEYCHAIN: this.keychain,
         KLADODRAW_TEST_VERSION: this.version,
