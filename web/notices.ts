@@ -60,6 +60,7 @@ const section = (title: string, license: string) =>
  * with the page. "npm run notices" writes the file.
  */
 export const notices = (write: boolean): Plugin => {
+  // By folder, because the build can hold two versions of one package.
   const folders = new Map<string, string>();
   return {
     name: "notices",
@@ -67,14 +68,16 @@ export const notices = (write: boolean): Plugin => {
     moduleParsed({ id }) {
       const match = id.replace(/\\/g, "/").match(/^\0?(.*\/node_modules\/((?:@[^/]+\/)?[^/]+))\//);
       if (match) {
-        folders.set(match[2], match[1]);
+        folders.set(match[1], match[2]);
       }
     },
     generateBundle() {
-      const packages = [...folders].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, folder]) => {
+      const packages = new Map<string, string>();
+      for (const [folder, name] of folders) {
         const { version, license } = JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8"));
-        return section(`${name} ${version}`, `${license ? `License: ${license}\n\n` : ""}${licenseOf(folder, name)}`);
-      });
+        const title = `${name} ${version}`;
+        packages.set(title, section(title, `${license ? `License: ${license}\n\n` : ""}${licenseOf(folder, name)}`));
+      }
       const text = [
         "# Third-party notices\n",
         "Kladodraw includes the following material. Each part keeps its own license.",
@@ -82,7 +85,8 @@ export const notices = (write: boolean): Plugin => {
         section("Drawing engine", fs.readFileSync(path.join(root, "web/packages/LICENSE"), "utf8")),
         section("Laser pointer", fs.readFileSync(path.join(root, "web/packages/laser-pointer/LICENSE"), "utf8")),
         ...Object.entries(OTHER).map(([name, title]) => section(title, licenseText(name))),
-        ...packages,
+        // Sorted, because modules are read in a different order each time.
+        ...[...packages].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, text]) => text),
       ].join("\n");
       if (write) {
         fs.writeFileSync(noticesFile, text);
