@@ -32,6 +32,8 @@ export interface GoogleState {
   available: boolean;
   /** Empty when no account is connected. */
   account: string;
+  /** Google does not accept the last sign-in any more. */
+  signedOut: boolean;
   remembered: boolean;
   waiting: number;
   problem?: string;
@@ -81,6 +83,32 @@ export const takeToken = () => {
   }
 };
 
+const authorization = () => `Bearer ${sessionStorage.getItem(TOKEN_KEY) ?? ""}`;
+
+let leaveTab: (() => void) | null = null;
+let onReplaced: (() => Promise<void>) | null = null;
+
+/** Another version of the app takes over. The page saves, and then lets this one go. */
+export const whenReplaced = (save: () => Promise<void>) => {
+  onReplaced = save;
+};
+
+/** Tells the app that this page is open, because it stops after the last one. */
+export const reportTab = () => {
+  if (leaveTab) {
+    return;
+  }
+  const path = `/api/tabs/${crypto.randomUUID()}`;
+  const report = (method: "PUT" | "DELETE") =>
+    // the browser finishes this one even when the page is gone
+    void fetch(path, { method, keepalive: true, headers: { Authorization: authorization() } }).catch(() => {});
+  report("PUT");
+  leaveTab = () => report("DELETE");
+  window.addEventListener("pagehide", () => report("DELETE"));
+  // "Back" can show this page again without loading it
+  window.addEventListener("pageshow", (event) => event.persisted && report("PUT"));
+};
+
 let place = "";
 /** Names the place of the open drawings, so that another window cannot swap it. */
 export const setPlace = (id: string) => {
@@ -93,10 +121,15 @@ const request = async (method: string, path: string, options: { body?: string; h
     response = await fetch(path, {
       method,
       body: options.body,
-      headers: { ...options.headers, "X-Place": place, Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY) ?? ""}` },
+      headers: { ...options.headers, "X-Place": place, Authorization: authorization() },
     });
   } catch {
     throw new ApiError("offline", "Kladodraw is not running.");
+  }
+  if (response.headers.has("X-Replaced") && onReplaced) {
+    const save = onReplaced;
+    onReplaced = null; // the save asks the app again
+    void save().then(() => leaveTab?.(), () => {});
   }
   if (!response.ok) {
     const failure = await response.json().catch(() => null);

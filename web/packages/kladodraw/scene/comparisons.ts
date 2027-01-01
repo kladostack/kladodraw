@@ -58,7 +58,6 @@ const DRAGGABLE_TOOLS = [
   "ellipse",
   "arrow",
   "line",
-  "image",
 ] as const;
 
 export type DraggableTool = typeof DRAGGABLE_TOOLS[number];

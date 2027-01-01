@@ -26,7 +26,7 @@ export const DisconnectDialog = ({ onDisconnect, onClose }: Props) => {
   };
 
   return (
-    <Modal title="Disconnect Google Drive" onClose={isBusy ? undefined : onClose}>
+    <Modal title="Sign out of Google Drive" onClose={isBusy ? undefined : onClose}>
       <p>
         Kladodraw forgets the sign-in and removes its copies from this computer. Your files in Google Drive stay as they
         are.
@@ -41,7 +41,7 @@ export const DisconnectDialog = ({ onDisconnect, onClose }: Props) => {
       {error && (
         <p role="alert" className="warning">
           {error.message}
-          {isWaiting && " They stay on this computer, and are uploaded when you connect the same account again."}
+          {isWaiting && " They stay on this computer, and are uploaded when you sign in to the same account again."}
         </p>
       )}
       <footer>
@@ -50,7 +50,7 @@ export const DisconnectDialog = ({ onDisconnect, onClose }: Props) => {
         </button>
         {/* Not disabled, because it would lose the focus. Then keys reach the canvas. */}
         <button type="button" className="primary" aria-disabled={isBusy} onClick={() => void disconnect()}>
-          {isBusy ? "Uploading the last changes" : isWaiting ? "Disconnect anyway" : "Disconnect"}
+          {isBusy ? "Uploading the last changes" : isWaiting ? "Sign out anyway" : "Sign out"}
         </button>
       </footer>
     </Modal>

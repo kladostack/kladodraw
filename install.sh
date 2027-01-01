@@ -65,6 +65,14 @@ main() {
   fi
 
   echo "Installed $("$folder/kladodraw" --version) in $folder"
+  # Older releases cannot do this, and a server needs no icon.
+  if [ "$system" = linux ]; then
+    if "$folder/kladodraw" --add-app-icon > /dev/null 2>&1; then
+      echo "Kladodraw is in your app menu now."
+    else
+      echo "No icon was added to the app menu."
+    fi
+  fi
   case :$PATH: in
     *:"$folder":*) echo "Start it with: kladodraw" ;;
     *) echo "Start it with: $folder/kladodraw" && echo "To start it as \"kladodraw\", add $folder to your PATH." ;;

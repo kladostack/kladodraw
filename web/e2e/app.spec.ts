@@ -57,6 +57,28 @@ test("rename, list, and switch drawings", async ({ app, page }) => {
   expect(app.titles()).toEqual(["Three.kladodraw", "Two.kladodraw"]);
 });
 
+test("find a drawing in a long list", async ({ app, page }) => {
+  const titles = Array.from({ length: 60 }, (_, index) => `Sketch ${index + 1}`);
+  app.prepare(Object.fromEntries(["Café network plan", "Garden", ...titles].map((title) => [title, drawing()])), "Garden.kladodraw");
+  await page.goto(await app.start());
+  await page.getByTitle("Show all drawings").click();
+  const dialog = page.getByRole("dialog", { name: "Drawings on this computer" });
+  const rows = dialog.getByRole("list", { name: "Drawings" }).getByRole("listitem");
+  await expect(rows).toHaveCount(62);
+  await expect(dialog.getByRole("button", { name: "New drawing" })).toBeInViewport({ ratio: 1 });
+  const before = await dialog.boundingBox();
+  const search = dialog.getByRole("searchbox", { name: "Search drawings" });
+  await expect(search).toBeFocused();
+  await page.keyboard.type("nothing like this");
+  await expect(rows).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveText("No drawing has this name.");
+  expect(await dialog.boundingBox()).toEqual(before);
+  await search.fill("PLAN cafe");
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole("button", { name: /^Café network plan/ }).click();
+  await expect(page).toHaveTitle("Café network plan - Kladodraw");
+});
+
 test("opening a drawing does not change its file", async ({ app, page }) => {
   const content = drawing(rectangle("a"));
   app.prepare({ Plan: content }, "Plan.kladodraw");
@@ -72,7 +94,7 @@ test("a file that cannot be read is reported and left as it is", async ({ app, p
   await page.goto(await app.start());
   await expect(page.getByRole("alert")).toContainText("It was left as it is.");
   await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("dialog", { name: "Drawings" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Drawings on this computer" })).toBeVisible();
   expect(fs.readFileSync(app.file("Broken"), "utf8")).toBe(`{"type":"klado`);
 });
 
@@ -114,7 +136,7 @@ test("a dropped or imported drawing opens as a new one", async ({ app, page }) =
 test("the page needs the start link", async ({ app, page }) => {
   app.prepare();
   await page.goto((await app.start()).split("#")[0]);
-  await expect(page.getByRole("alert")).toContainText("Open the link that Kladodraw printed");
+  await expect(page.getByRole("alert")).toContainText("open the link that it printed");
 });
 
 test("theme and shape library survive a restart", async ({ app, page }) => {
@@ -236,6 +258,17 @@ test("load icons from a ZIP file, drag one to the drawing, and restart", async (
   await canvas(page).click({ position: { x: 500, y: 500 } });
   await page.waitForTimeout(1500); // longer than the autosave delay
   expect(app.shapes("Plan")).toHaveLength(0);
+  // two taps of a pen, a few pixels apart
+  const pen = await page.context().newCDPSession(page);
+  const { x, y } = (await bar.boundingBox())!;
+  for (const shift of [12, 20]) {
+    for (const type of ["mousePressed", "mouseReleased"] as const) {
+      await pen.send("Input.dispatchMouseEvent", { type, x: x + shift, y: y + shift, button: "left", clickCount: 1, pointerType: "pen" });
+    }
+  }
+  await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => app.shapes("Plan")).toHaveLength(0);
   await bar.dragTo(canvas(page), { targetPosition: { x: 500, y: 400 } });
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "image", width: 80, height: 40 }]);
   const pixel = () =>
@@ -319,16 +352,16 @@ test("drag tools from the toolbar, and click to see properties", async ({ app, p
   await tool("rectangle").dragTo(canvas(page), { targetPosition: { x: 500, y: 300 } });
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{ type: "rectangle", width: 140, height: 80 }]);
 
-  await tool("image").click(); // no file dialog
-  await expect(properties).toContainText("Opacity");
   const chooser = page.waitForEvent("filechooser");
-  await tool("image").dragTo(canvas(page), { targetPosition: { x: 800, y: 500 } });
+  await tool("image").click();
   const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") });
   await expect.poll(() => app.shapes("Plan").map(({ type }) => type)).toEqual(["rectangle", "image"]);
 
+  await expect(properties).toContainText("Opacity"); // it is selected
+
   await tool("text").click();
-  await canvas(page).click({ position: { x: 500, y: 550 } });
+  await canvas(page).click({ position: { x: 500, y: 650 } });
   await page.keyboard.type("Hello");
   await page.keyboard.press("Escape");
   await expect.poll(() => app.shapes("Plan")).toMatchObject([{}, {}, { type: "text", text: "Hello" }]);
@@ -420,6 +453,22 @@ for (const width of [1500, 1100, 800]) {
     }
   });
 }
+
+test("the storage switch is never covered", async ({ app, page }) => {
+  app.prepare({ Plan: drawing() }, "Plan.kladodraw");
+  await page.goto(await app.start());
+  for (const width of [390, 600, 740, 775, 785, 800, 950, 970, 1100, 1310, 1330, 1500]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.reload();
+    await expect(canvas(page)).toBeVisible();
+    await page.keyboard.press("2"); // shows the properties
+    for (const storage of ["This computer", "Google Drive"]) {
+      // A trial click fails when something else covers the button.
+      await page.getByRole("radio", { name: storage }).click({ trial: true });
+    }
+    await page.getByTitle("Show all drawings").click({ trial: true });
+  }
+});
 
 test("a drawing links to a page", async ({ app, page }) => {
   await page.setViewportSize({ width: 800, height: 720 });

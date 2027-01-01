@@ -7,7 +7,7 @@ export type GoogleVisit = "connect" | "pick" | "again";
 
 const TEXTS: Record<GoogleVisit, { title: string; text: string }> = {
   connect: {
-    title: "Connect Google Drive",
+    title: "Sign in to Google Drive",
     text: "Sign in to your Google account in the new tab, and allow the access to your drawings.",
   },
   pick: {

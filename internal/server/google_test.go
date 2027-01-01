@@ -45,7 +45,7 @@ func (a *driveApp) run() {
 	if err != nil {
 		a.Fatal(err)
 	}
-	a.dir, a.server = dir, New(nil, dir, "8099")
+	a.dir, a.server = dir, New(nil, dir, NewToken(), "8099")
 	a.handler = a.server.Handler()
 }
 
@@ -256,4 +256,17 @@ func TestGoogleSendsTheBrowserToThePublishedPort(t *testing.T) {
 	if err != nil || link.Query().Get("redirect_uri") != "http://127.0.0.1:9000/google/callback" {
 		t.Errorf("the sign-in returns to another address: %v", err)
 	}
+}
+
+// After a start without a keychain, the account is known and the sign-in is gone.
+func TestDriveNeedsAValidSignIn(t *testing.T) {
+	a := startWithGoogle(t)
+	a.connect()
+	a.stop()
+	keyring.MockInit()
+	a.run()
+	if w := a.want(a.do("POST", "/api/google/use", "{}"), http.StatusConflict); !strings.Contains(w.Body.String(), `"sign-in"`) {
+		t.Errorf("the page does not learn why: %s", w.Body)
+	}
+	a.connect()
 }

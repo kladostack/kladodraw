@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, setPlace } from "./api";
+import { api, ApiError, setPlace, whenReplaced } from "./api";
 import type { AppState, Theme } from "./api";
 import type { Autosave } from "./autosave";
 import { AboutDialog } from "./components/AboutDialog";
@@ -12,6 +12,9 @@ import { DisconnectDialog } from "./components/DisconnectDialog";
 import { GoogleDialog } from "./components/GoogleDialog";
 import type { GoogleVisit } from "./components/GoogleDialog";
 import { Modal } from "./components/Modal";
+import { SignInDialog } from "./components/SignInDialog";
+import { StorageSwitch } from "./components/StorageSwitch";
+import type { Storage } from "./components/StorageSwitch";
 import { RenameDialog } from "./components/RenameDialog";
 import { ORIGINAL_EXTENSIONS } from "./compat/original-format";
 import { EMPTY_DRAWING, importDrawing, parseDrawing } from "./drawing";
@@ -19,7 +22,9 @@ import type { Scene } from "./drawing";
 import { createUnder, nameOf, titleFromFile, titleOf } from "./names";
 
 type Dialog =
-  | { kind: "folder" | "drawings" | "link" | "backups" | "about" | "disconnect" }
+  | { kind: "folder" | "drawings" | "link" | "backups" | "about" }
+  | { kind: "disconnect"; isSwitching?: boolean }
+  | { kind: "sign-in"; account: string }
   | { kind: "google"; visit: GoogleVisit; tab: Window | null }
   | { kind: "rename"; name: string }
   | { kind: "message"; title: string; text: string };
@@ -129,6 +134,13 @@ export const App = () => {
     [load, report, show],
   );
 
+  useEffect(() => {
+    whenReplaced(async () => {
+      await settle();
+      setFatal("Another version of Kladodraw was started and opens in its own tab. Your drawing is saved. You can close this tab.");
+    });
+  }, [settle]);
+
   const started = useRef(false);
   useEffect(() => {
     if (started.current) {
@@ -146,7 +158,7 @@ export const App = () => {
       .catch((error: ApiError) => {
         setFatal(
           error.code === "token"
-            ? "This page is not connected to the running app. Open the link that Kladodraw printed when it started."
+            ? "This page is not connected to the running app. Start Kladodraw again, or open the link that it printed."
             : error.message,
         );
       });
@@ -184,6 +196,36 @@ export const App = () => {
     } else {
       setDialog(null);
     }
+  };
+
+  const switchStorage = async (next: Storage) => {
+    await settle();
+    if (next === "folder") {
+      if (state?.folder) {
+        await enter(await api.chooseFolder(state.folder, false));
+      } else {
+        setDialog({ kind: "folder" });
+      }
+      return;
+    }
+    const { available, account, problem } = await api.google();
+    if (!available) {
+      throw new Error("This copy of Kladodraw was built without Google Drive.");
+    }
+    if (problem) {
+      throw new Error(problem);
+    }
+    if (account) {
+      try {
+        await enter(await api.useDrive());
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code === "sign-in")) {
+          throw error;
+        }
+      }
+    }
+    setDialog({ kind: "sign-in", account });
   };
 
   useEffect(() => {
@@ -257,6 +299,10 @@ export const App = () => {
   // With no drawing behind it, closing a dialog leads to the list of drawings.
   const close = () => setDialog(drawing ? null : { kind: "drawings" });
 
+  const storageSwitch = (
+    <StorageSwitch storage={state?.storage ?? "folder"} onSwitch={(next) => void switchStorage(next).catch(report)} />
+  );
+
   return (
     <>
       {drawing && (
@@ -272,6 +318,7 @@ export const App = () => {
           onSceneFile={(file) => void importFile(file).catch(report)}
           onKeepCopy={() => void keepCopy().catch(report)}
           onSignIn={() => visitGoogle("again")}
+          storageSwitch={storageSwitch}
           onError={report}
           isLinkOpen={dialog?.kind === "link"}
           onCloseLink={() => setDialog(null)}
@@ -285,9 +332,16 @@ export const App = () => {
             setDialog(null);
             void enter(next).catch(report);
           }}
-          onConnect={() => visitGoogle("connect")}
-          onUseDrive={() => void settle().then(api.useDrive).then(enter).catch(report)}
+          storageSwitch={drawing ? undefined : storageSwitch}
           onClose={state?.place ? close : undefined}
+        />
+      )}
+      {dialog?.kind === "sign-in" && (
+        <SignInDialog
+          account={dialog.account}
+          onSignIn={() => visitGoogle("connect")}
+          onOtherAccount={() => setDialog({ kind: "disconnect", isSwitching: true })}
+          onClose={state?.place ? close : () => setDialog({ kind: "folder" })}
         />
       )}
       {dialog?.kind === "google" && (
@@ -305,8 +359,11 @@ export const App = () => {
             const next = await api.disconnect(force);
             setDialog(null);
             await enter(next);
+            if (dialog.isSwitching) {
+              setDialog({ kind: "sign-in", account: "" });
+            }
           }}
-          onClose={close}
+          onClose={state?.place ? close : () => setDialog({ kind: "folder" })}
         />
       )}
       {dialog?.kind === "drawings" && (
@@ -314,7 +371,9 @@ export const App = () => {
           place={state?.place ?? ""}
           isDrive={state?.storage === "drive"}
           onPick={() => visitGoogle("pick")}
-          onDisconnect={() => setDialog({ kind: "disconnect" })}
+          onSignIn={() => visitGoogle("again")}
+          onSignOut={() => setDialog({ kind: "disconnect" })}
+          storageSwitch={drawing ? undefined : storageSwitch}
           open={drawing?.name ?? null}
           onOpen={(name) => void (name === drawing?.name ? close() : open(name).catch(report))}
           onRename={(name) => setDialog({ kind: "rename", name })}

@@ -278,6 +278,7 @@ export { Button } from "./components/Button";
 export { Footer };
 export { MainMenu };
 export { useDevice } from "./components/App";
+export { useDoubleTap } from "./hooks/useDoubleTap";
 export { WelcomeScreen };
 export { LiveCollaborationTrigger };
 export { Stats } from "./components/Stats";

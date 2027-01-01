@@ -60,14 +60,22 @@ test.setTimeout(60_000);
 
 const box = (id: string, x: number) => ({ ...rectangle(id, x), backgroundColor: "#a5d8ff" });
 const label = (page: Page) => page.getByTitle("Show all drawings").getByRole("status");
-const drawings = (page: Page) => page.getByRole("dialog", { name: "Drawings" });
+const drawings = (page: Page) => page.getByRole("dialog", { name: "Drawings in Google Drive" });
+
+const switchTo = (page: Page, storage: "This computer" | "Google Drive") =>
+  page.getByRole("radio", { name: storage }).click();
+
+const signIn = async (page: Page) => {
+  await switchTo(page, "Google Drive");
+  await page.getByRole("button", { name: "Sign in with Google" }).click();
+};
 
 const connect = async (page: Page, app: App, google: Google, account = "first") => {
   app.google = google.address;
   await google.do("account", account);
   await page.goto(await app.start());
-  await page.getByRole("button", { name: "Connect Google Drive" }).click();
-  await expect(drawings(page)).toContainText(`Google Drive, ${account}@example.com`);
+  await signIn(page);
+  await expect(drawings(page)).toContainText(`Signed in as ${account}@example.com`);
 };
 
 const pick = async (page: Page, google: Google, id: string, account = "first") => {
@@ -172,7 +180,7 @@ test("a drawing that may only be viewed cannot be changed", async ({ app, google
   await expect(label(page)).not.toHaveText("View only");
 });
 
-test("disconnecting warns about changes that are only here", async ({ app, google, page }) => {
+test("signing out warns about changes that are only here", async ({ app, google, page }) => {
   const id = await google.share(drawing(box("a", 0)));
   await connect(page, app, google);
   await pick(page, google, id);
@@ -181,23 +189,23 @@ test("disconnecting warns about changes that are only here", async ({ app, googl
   await expect(label(page)).toHaveText("Offline. Saved on this computer", { timeout: 15_000 });
   await label(page).click();
   await expect(drawings(page).getByText("Not uploaded yet")).toBeVisible();
-  await drawings(page).getByRole("button", { name: "Disconnect" }).click();
-  const dialog = page.getByRole("dialog", { name: "Disconnect Google Drive" });
-  await dialog.getByRole("button", { name: "Disconnect" }).click();
+  await drawings(page).getByRole("button", { name: "Sign out" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sign out of Google Drive" });
+  await dialog.getByRole("button", { name: "Sign out" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Some changes are not in Google Drive yet.");
   // The keyboard still belongs to the dialog, and not to the canvas behind it.
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await label(page).click();
-  await drawings(page).getByRole("button", { name: "Disconnect" }).click();
-  await dialog.getByRole("button", { name: "Disconnect" }).click();
-  await dialog.getByRole("button", { name: "Disconnect anyway" }).click();
+  await drawings(page).getByRole("button", { name: "Sign out" }).click();
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  await dialog.getByRole("button", { name: "Sign out anyway" }).click();
   await expect(page.getByRole("dialog", { name: "Choose a folder for your drawings" })).toBeVisible();
   expect(fs.readdirSync(app.keychain)).toEqual([]);
 
   // The same account brings the changes back.
   await google.do("offline", "false");
-  await page.getByRole("button", { name: "Connect Google Drive" }).click();
+  await signIn(page);
   await expect.poll(async () => (await google.shapes(id)).length, { timeout: 15_000 }).toBe(2);
 });
 
@@ -206,12 +214,12 @@ test("a refused access and a missing keychain are explained", async ({ app, goog
   app.keychain = "";
   await google.do("denied", "true");
   await page.goto(await app.start());
-  await page.getByRole("button", { name: "Connect Google Drive" }).click();
-  const dialog = page.getByRole("dialog", { name: "Connect Google Drive" });
+  await signIn(page);
+  const dialog = page.getByRole("dialog", { name: "Sign in to Google Drive" });
   await expect(dialog.getByRole("alert")).toContainText("the access was not allowed");
   await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
   await google.do("denied", "false");
-  await page.getByRole("button", { name: "Connect Google Drive" }).click();
+  await signIn(page);
   await expect(drawings(page)).toContainText("has no keychain");
 });
 
@@ -221,16 +229,14 @@ test("a folder and Google Drive with the same name stay apart", async ({ app, go
   app.google = google.address;
   await page.goto(await app.start());
   await expect(canvas(page)).toBeVisible();
-  await label(page).click();
-  await drawings(page).getByRole("button", { name: "Change folder" }).click();
-  await page.getByRole("button", { name: "Connect Google Drive" }).click();
-  await expect(drawings(page)).toContainText("Google Drive");
+  await signIn(page);
+  await expect(drawings(page)).toContainText("Signed in as");
   await pick(page, google, id);
   await page.waitForTimeout(3000);
-  await label(page).click();
-  await drawings(page).getByRole("button", { name: "Change folder" }).click();
-  await page.getByRole("button", { name: "Use this folder" }).click();
-  await drawings(page).getByRole("button", { name: /^Plan/ }).click();
+  await switchTo(page, "This computer");
+  const folder = page.getByRole("dialog", { name: "Drawings on this computer" });
+  await expect(folder).not.toContainText("example.com");
+  await folder.getByRole("button", { name: /^Plan/ }).click();
   await page.waitForTimeout(3000);
   expect(app.shapes("Plan")).toHaveLength(1);
   expect((app.shapes("Plan") as { id?: string }[])[0].id).toBe("folder");
@@ -248,9 +254,56 @@ test("a narrow window shows the status and every button", async ({ app, google, 
   // A trial click fails when something else covers the button.
   await label(page).click({ trial: true });
   await label(page).click();
-  for (const name of ["Open from Google Drive", "Change folder", "Disconnect"]) {
+  for (const name of ["Open from Google Drive", "Sign out"]) {
     const button = drawings(page).getByRole("button", { name });
     await expect(button).toBeInViewport({ ratio: 1 });
     await button.click({ trial: true });
   }
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "This computer" }).click({ trial: true });
+});
+
+test("a sign-in that is over matters only for Google Drive", async ({ app, google, page }) => {
+  app.prepare({ Plan: drawing(box("folder", 0)) }, "Plan.kladodraw");
+  app.google = google.address;
+  app.keychain = ""; // so that the sign-in ends with the app
+  await google.do("account", "first");
+  await page.goto(await app.start());
+  await signIn(page);
+  await drawings(page).getByRole("button", { name: "New drawing" }).click();
+  await expect(canvas(page)).toBeVisible();
+  await app.stop();
+
+  await page.goto(await app.start());
+  const notice = page.getByRole("status", { name: "Storage" });
+  await expect(notice).toContainText("sign in again", { timeout: 15_000 });
+  await label(page).click();
+  await expect(drawings(page)).toContainText("Not signed in");
+  await expect(drawings(page)).not.toContainText("Signed in as");
+  await page.keyboard.press("Escape");
+
+  // The folder knows nothing about Google.
+  await switchTo(page, "This computer");
+  await page.getByRole("dialog", { name: "Drawings on this computer" }).getByRole("button", { name: /^Plan/ }).click();
+  await expect(canvas(page)).toBeVisible();
+  await page.waitForTimeout(3000); // longer than the time between two checks
+  await expect(notice).toHaveCount(0);
+
+  // Cancelling stays here, and another account can take over.
+  await switchTo(page, "Google Drive");
+  const dialog = page.getByRole("dialog", { name: "Use Google Drive" });
+  await expect(dialog).toContainText("first@example.com");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("radio", { name: "This computer" })).toBeChecked();
+  await switchTo(page, "Google Drive");
+  await dialog.getByRole("button", { name: "Use another account" }).click();
+  const signOut = page.getByRole("dialog", { name: "Sign out of Google Drive" });
+  await signOut.getByRole("button", { name: "Sign out" }).click();
+  await signOut.getByRole("button", { name: "Sign out anyway" }).or(dialog).first().waitFor();
+  if (await signOut.isVisible()) {
+    await signOut.getByRole("button", { name: "Sign out anyway" }).click();
+  }
+  await google.do("account", "second");
+  await dialog.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(drawings(page)).toContainText("Signed in as second@example.com");
 });

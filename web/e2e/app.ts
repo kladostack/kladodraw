@@ -25,11 +25,30 @@ export class App {
     this.folder = folder ?? path.join(this.home, "Drawings");
   }
 
-  async start() {
-    fs.mkdirSync(path.join(this.home, "keychain"), { recursive: true });
-    this.process = spawn(binary, ["--no-browser"], {
+  /** Runs without flags, as from the app icon, with a stand-in for the browser. */
+  async startWithBrowser(program = binary) {
+    const tools = path.join(this.home, "tools");
+    const links = path.join(this.home, "links");
+    fs.mkdirSync(tools, { recursive: true });
+    fs.writeFileSync(links, "");
+    for (const name of ["xdg-open", "open"]) {
+      fs.writeFileSync(path.join(tools, name), `#!/bin/sh\necho "$1" >> "${links}"\n`, { mode: 0o755 });
+    }
+    const started = this.run([], program, { PATH: `${tools}:${process.env.PATH}` });
+    const run = { output: "", exited: new Promise<void>((resolve) => started.once("exit", () => resolve())) };
+    started.stdout!.on("data", (chunk) => (run.output += chunk));
+    const opened = async () => {
+      await expect.poll(() => fs.readFileSync(links, "utf8")).toContain("\n");
+      return fs.readFileSync(links, "utf8").trim();
+    };
+    return { ...run, log: () => run.output, process: started, link: await opened() };
+  }
+
+  private run(flags: string[], program = binary, env: NodeJS.ProcessEnv = {}) {
+    return spawn(program, flags, {
       env: {
         ...process.env,
+        ...env,
         HOME: this.home,
         USERPROFILE: this.home,
         XDG_CONFIG_HOME: path.join(this.home, "config"),
@@ -41,6 +60,11 @@ export class App {
       },
       stdio: ["ignore", "pipe", "inherit"],
     });
+  }
+
+  async start() {
+    fs.mkdirSync(path.join(this.home, "keychain"), { recursive: true });
+    this.process = this.run(["--no-browser"]);
     let output = "";
     this.link = await new Promise((resolve, reject) => {
       this.process!.once("exit", () => reject(new Error("The app stopped.")));

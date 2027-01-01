@@ -45,7 +45,7 @@ describe("adding by drag only", () => {
     },
   );
 
-  it.each(["rectangle", "line", "arrow", "image"] as const)(
+  it.each(["rectangle", "line", "arrow"] as const)(
     "a click with the %s tool on a shape selects the shape",
     (tool) => {
       const shape = box();
@@ -66,11 +66,28 @@ describe("adding by drag only", () => {
     expect(alive()).toMatchObject([{ type: "rectangle", width: 100, height: 60 }]);
   });
 
-  it("does not ask for a file when the image tool is clicked", () => {
-    const open = vi.spyOn(filesystem, "fileOpen").mockResolvedValue(undefined as any);
-    UI.clickTool("image");
-    expect(open).not.toHaveBeenCalled();
-    expect(h.state.activeTool.type).toBe("image");
+  it("asks for a file when the image tool is clicked, and adds it in the middle", async () => {
+    const open = vi.spyOn(filesystem, "fileOpen").mockResolvedValue(await API.loadFile("./fixtures/deer.png"));
+    // the test environment cannot read images
+    const read = vi.spyOn(h.app as any, "initializeImage").mockResolvedValue(null);
+    await act(async () => UI.clickTool("image"));
+    expect(open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(alive()).toMatchObject([{ type: "image" }]));
+    expect(h.state.selectedElementIds).toEqual({ [alive()[0].id]: true });
+    expect(h.state.activeTool.type).toBe("selection");
+    open.mockRestore();
+    read.mockRestore();
+  });
+
+  it("asks again after the file dialog was cancelled, also with a locked tool", async () => {
+    const open = vi.spyOn(filesystem, "fileOpen").mockRejectedValue(new DOMException("cancelled", "AbortError"));
+    API.setAppState({ activeTool: { ...h.state.activeTool, locked: true } });
+    for (const times of [1, 2]) {
+      await act(async () => UI.clickTool("image"));
+      expect(open).toHaveBeenCalledTimes(times);
+      expect(h.state.activeTool.type).toBe("selection");
+    }
+    expect(alive()).toHaveLength(0);
     open.mockRestore();
   });
 
@@ -108,23 +125,60 @@ describe("adding by drag only", () => {
     expect(h.state.editingTextElement).toMatchObject({ type: "text" });
   });
 
-  it("does not add a library item with a click", async () => {
-    await act(async () => {
-      await h.app.library.setLibrary([{ id: "item", status: "unpublished", created: 1, elements: [box()] }]);
-      h.app.toggleSidebar({ name: "default", tab: "library" });
+  describe("a library item", () => {
+    let now = 0;
+    let items: Element[];
+    const tap = (item: Element, pause: number) => {
+      now += pause;
+      fireEvent.click(item);
+    };
+
+    beforeEach(async () => {
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      await act(async () => {
+        await h.app.library.setLibrary(
+          ["one", "two"].map((id) => ({ id, status: "unpublished", created: 1, elements: [box()] })),
+        );
+        h.app.toggleSidebar({ name: "default", tab: "library" });
+      });
+      items = await waitFor(() => {
+        const found = [...document.querySelectorAll(".library-unit__active .library-unit__dragger")];
+        expect(found).toHaveLength(2);
+        return found;
+      });
     });
-    const item = await waitFor(() => {
-      const found = document.querySelector(".library-unit__active .library-unit__dragger");
-      expect(found).not.toBeNull();
-      return found!;
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("is not added with a click, slow clicks, or clicks on two items", () => {
+      tap(items[0], 1000);
+      tap(items[0], 600);
+      tap(items[1], 100);
+      expect(alive()).toHaveLength(0);
     });
-    fireEvent.click(item);
-    expect(alive()).toHaveLength(0);
+
+    it("is added once with two or three quick taps, as one step to undo", () => {
+      tap(items[0], 1000);
+      tap(items[0], 200);
+      tap(items[0], 200);
+      expect(alive()).toMatchObject([{ type: "rectangle" }]);
+      Keyboard.undo();
+      expect(alive()).toHaveLength(0);
+    });
+
+    it("does not hide the one that was added before", () => {
+      // the panel closes here, and would move the middle
+      act(() => void h.app.toggleSidebar({ name: null }));
+      act(() => h.app.onInsertElements([box()]));
+      act(() => h.app.onInsertElements([box()]));
+      const [first, second] = alive();
+      expect([second.x - first.x, second.y - first.y]).toEqual([20, 20]);
+    });
   });
 
   it("adds nothing when dropped on the toolbar, in view mode, or for an unknown tool", async () => {
     await drop("rectangle", 400, 20, screen.getByTestId("toolbar-rectangle"));
     await drop("eraser", 400, 300);
+    await drop("image", 400, 300);
     API.setAppState({ viewModeEnabled: true });
     await drop("rectangle", 400, 300);
     expect(alive()).toHaveLength(0);
@@ -132,7 +186,7 @@ describe("adding by drag only", () => {
 
   it("marks only the tools that add something as draggable", () => {
     const draggable = (tool: string) => screen.getByTestId(`toolbar-${tool}`).closest("label")!.draggable;
-    expect(["rectangle", "arrow", "line", "image"].every(draggable)).toBe(true);
-    expect(["selection", "freedraw", "text", "eraser"].some(draggable)).toBe(false);
+    expect(["rectangle", "arrow", "line"].every(draggable)).toBe(true);
+    expect(["selection", "freedraw", "text", "eraser", "image"].some(draggable)).toBe(false);
   });
 });

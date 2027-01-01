@@ -36,6 +36,8 @@ type visit struct {
 type googleState struct {
 	Available bool   `json:"available"`
 	Account   string `json:"account"`
+	// SignedOut is true when Google does not accept the sign-in any more.
+	SignedOut bool `json:"signedOut"`
 	// Remembered is false when the sign-in ends with the app.
 	Remembered bool   `json:"remembered"`
 	Waiting    int    `json:"waiting"`
@@ -99,6 +101,7 @@ func (s *Server) getGoogle(w http.ResponseWriter, _ *http.Request) {
 	s.mu.RUnlock()
 	if now := s.connected(); now != nil {
 		result.Account = now.session.Account.Email
+		result.SignedOut = now.store.SignedOut()
 		result.Remembered = now.session.Remembered()
 		result.Waiting = now.store.Waiting()
 	}
@@ -272,8 +275,9 @@ func (s *Server) showSignInResult(w http.ResponseWriter, _ *http.Request) {
 
 // chooseDrive makes Google Drive the place for drawings.
 func (s *Server) chooseDrive(w http.ResponseWriter, r *http.Request) {
-	if s.connected() == nil {
-		fail(w, http.StatusConflict, "sign-in", "Connect Google Drive first.")
+	now := s.connected()
+	if now == nil || errors.Is(now.session.Check(r.Context()), google.ErrSignIn) {
+		fail(w, http.StatusConflict, "sign-in", "Sign in to Google Drive first.")
 		return
 	}
 	err := s.config.Update(func(settings *config.Settings) {

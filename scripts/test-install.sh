@@ -11,7 +11,14 @@ mkdir -p "$files" "$work/releases/download"
 if [[ -n "${1:-}" ]]; then
   cp "$1"/kladodraw_*.tar.gz "$1/checksums.txt" "$files/"
 else
-  printf '#!/bin/sh\necho kladodraw 1.2.3\n' > "$work/kladodraw"
+  cat > "$work/kladodraw" << 'SCRIPT'
+#!/bin/sh
+if [ "$1" = --add-app-icon ]; then
+  [ -z "${KLADODRAW_TEST_NO_ICON:-}" ] || exit 2
+  mkdir -p "$HOME/.local/share/applications" && : > "$HOME/.local/share/applications/kladodraw.desktop"
+fi
+echo kladodraw 1.2.3
+SCRIPT
   chmod +x "$work/kladodraw"
   for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
     tar -czf "$files/kladodraw_$target.tar.gz" -C "$work" kladodraw
@@ -39,8 +46,16 @@ for shell in sh dash bash zsh; do
   rm -rf "$work/home" && mkdir "$work/home"
   output=$(run $shell) || bad "installing with $shell: $output"
   "$program" --version | grep -q '^kladodraw ' || bad "installing with $shell"
+  if [[ $(uname -s) == Linux ]]; then
+    [[ -f "$work/home/.local/share/applications/kladodraw.desktop" ]] || bad "an icon in the app menu with $shell"
+  fi
   ok "installing with $shell in an empty home folder"
 done
+if [[ $(uname -s) == Linux && -z "${1:-}" ]]; then
+  output=$(run sh KLADODRAW_TEST_NO_ICON=1) || bad "installing a release without an icon"
+  [[ "$output" == *"No icon was added"* ]] || bad "installing a release without an icon: $output"
+  ok "installing a release without an icon"
+fi
 [[ "$output" == *"to your PATH"* ]] || bad "a hint about PATH"
 [[ "$(PATH=$(dirname "$program"):$PATH run sh)" == *"Start it with: kladodraw"* ]] || bad "no hint when PATH is right"
 ok "a hint about PATH, only when it is needed"

@@ -25,7 +25,8 @@ internal/google/           Google sign-in, keychain, and Drive calls, and fake/ 
 internal/folderlock/       keeps two running copies from writing at once
 internal/config/           settings, shape library, icon sets, and backups of the user
 internal/atomicfile/       writes that a crash cannot leave half done
-internal/platform/         browser, config folder, and drives by system
+internal/privatefile/      a secret in a file that only its owner can read
+internal/platform/         browser, config folder, app icon, and drives by system
 internal/update/           the version, and asking GitHub for a newer one
 web/src/                   the page: dialogs, editor, autosave, file format
 web/src/sync/              merging, and finding second files of sync tools
@@ -106,8 +107,31 @@ Every change to `web/packages` is a patch, because an import replaces the folder
   in the start link and added to the allowed `Host` values.
 - Every API call needs the session token of the current run. Check `Host` and
   `Origin` too, because any website can send requests to localhost.
+- `POST /open` is the one call without the token. Another start of the app uses it
+  to show the running copy. It only opens the browser and returns nothing private.
+  Another build can also make this copy stop, but only when it can write the
+  settings of the user.
 - File access stays inside the folder the user chose. Open files through
   `os.Root`, never by joining a path from a request.
+
+### Starting and stopping
+
+- A copy that opened the browser itself stops a few seconds after its last tab
+  closes. It tries to upload waiting changes first.
+- With `--no-browser`, which the Docker image sets, it runs until it is stopped.
+- A tab that disappears without a message counts as open, because browsers unload
+  tabs in the background.
+- A start without flags shows the running copy, if it is the same build. Another
+  build takes over. The old copy tells its pages to save first, and then stops.
+
+### Where drawings are kept
+
+- The user chooses **This computer** or **Google Drive** with one switch. This
+  computer is the default.
+- Each choice shows only its own place. Nothing about Google appears while the
+  folder is in use.
+- Switching never moves or copies a drawing. A sign-in is asked for only when the
+  user switches to Google Drive.
 
 ### Never lose a drawing
 
@@ -131,6 +155,11 @@ access and refresh tokens, the OAuth client secret, and the session token.
 
 - A secret never enters a log, a drawing, an error message, a test fixture, a
   doc, or a commit. The start link is the one place that shows the session token.
+- The link is printed in a terminal, or when the app did not open the browser. The
+  app icon sends the output to the system log, so the link is left out there.
+- The session token is new with each start and stays in memory. Docker users may
+  keep it in a file with `--session-token-file`. It follows the same rules as the
+  file for the Google sign-in.
 - The refresh token is stored in the system keychain. Without a keychain it stays
   in memory. Docker users may choose a token file with `--google-token-file`. A
   file that others can read is refused, and is never used without the flag.
@@ -169,6 +198,7 @@ Names in code, comments, docs, examples, and commits never identify a person,
 employer, team, internal host, or real account. Use placeholders such as
 `example.com`. `LICENSE` names the copyright holder, and no other file does. The
 project's own home, `github.com/kladostack/kladodraw`, is named where needed.
+Release notes that GitHub generates may name the GitHub accounts of contributors.
 
 ### Commits and pull requests
 

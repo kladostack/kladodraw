@@ -25,6 +25,7 @@ import {
   LibraryMenuSectionGrid,
 } from "./LibraryMenuSection";
 import { useScrollPosition } from "../hooks/useScrollPosition";
+import { useDoubleTap } from "../hooks/useDoubleTap";
 import { useLibraryCache } from "../hooks/useLibraryItemSvg";
 
 import "./LibraryMenuItems.scss";
@@ -60,6 +61,7 @@ export default function LibraryMenuItems({
   onSelectItems: (id: LibraryItem["id"][]) => void;
 }) {
   const { addByDragOnly } = useAppProps();
+  const isDoubleTap = useDoubleTap();
   const libraryContainerRef = useRef<HTMLDivElement>(null);
   const scrollPosition = useScrollPosition<HTMLDivElement>(libraryContainerRef);
 
@@ -185,11 +187,11 @@ export default function LibraryMenuItems({
 
   const onItemClick = useCallback(
     (id: LibraryItem["id"] | null) => {
-      if (id && !addByDragOnly) {
+      if (id && (!addByDragOnly || isDoubleTap(id))) {
         onInsertLibraryItems(getInsertedElements(id));
       }
     },
-    [addByDragOnly, getInsertedElements, onInsertLibraryItems],
+    [addByDragOnly, getInsertedElements, isDoubleTap, onInsertLibraryItems],
   );
 
   const itemsRenderedPerBatch =

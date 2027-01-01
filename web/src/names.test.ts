@@ -1,4 +1,4 @@
-import { copiesOf, titleFromFile } from "./names";
+import { copiesOf, matchesSearch, titleFromFile } from "./names";
 
 it.each([
   ["Plan.kladodraw", "Plan"],
@@ -26,4 +26,15 @@ describe("second files of sync tools", () => {
   it.each(["Plan 2", "Plan copy", "Plan (Copy)", "Plan-v2", "Plan-2026", "Planner (1)", "plan (1)"])("%s is not", (title) => {
     expect(copiesOf("Plan.kladodraw", [`${title}.kladodraw`])).toEqual([]);
   });
+});
+
+it.each([
+  ["", true],
+  ["  ", true],
+  ["plan", true],
+  ["net CAFE ", true],
+  ["cafe\u0301", true],
+  ["cafe garden", false],
+])("searches for %j", (search, isFound) => {
+  expect(matchesSearch("Café network plan", search)).toBe(isFound);
 });

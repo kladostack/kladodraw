@@ -151,6 +151,13 @@ func (s *Session) Forget() {
 	_ = tokens.Delete(s.Account.ID)
 }
 
+// Check returns ErrSignIn when the user has to sign in again. Being offline is
+// another error.
+func (s *Session) Check(ctx context.Context) error {
+	_, err := s.access(ctx, "")
+	return err
+}
+
 // access returns a valid access token. It gives up a token that Google rejected.
 func (s *Session) access(ctx context.Context, rejected string) (string, error) {
 	select {
