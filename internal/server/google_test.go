@@ -45,7 +45,7 @@ func (a *driveApp) run() {
 	if err != nil {
 		a.Fatal(err)
 	}
-	a.dir, a.server = dir, New(nil, dir, "8099")
+	a.dir, a.server = dir, New(nil, dir, NewToken(), "8099")
 	a.handler = a.server.Handler()
 }
 

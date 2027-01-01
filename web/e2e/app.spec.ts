@@ -114,7 +114,7 @@ test("a dropped or imported drawing opens as a new one", async ({ app, page }) =
 test("the page needs the start link", async ({ app, page }) => {
   app.prepare();
   await page.goto((await app.start()).split("#")[0]);
-  await expect(page.getByRole("alert")).toContainText("Open the link that Kladodraw printed");
+  await expect(page.getByRole("alert")).toContainText("open the link that it printed");
 });
 
 test("theme and shape library survive a restart", async ({ app, page }) => {

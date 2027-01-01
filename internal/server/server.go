@@ -2,7 +2,6 @@
 package server
 
 import (
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -47,17 +46,23 @@ type Server struct {
 	driveProblem string
 	useDrive     bool
 	visit        *visit
+
+	tabs tabs
+	// openPage shows the app in the browser. It is nil when the user does that.
+	openPage func() error
+	build    string
 }
 
 // New prepares a server that this machine reaches on the given ports. There are two
 // when a container publishes its port as another one. The folder from the settings
 // is opened when it is still there.
-func New(page fs.FS, dir *config.Dir, ports ...string) *Server {
+func New(page fs.FS, dir *config.Dir, token string, ports ...string) *Server {
 	s := &Server{
 		page:   page,
 		config: dir,
-		token:  rand.Text(),
+		token:  token,
 		hosts:  map[string]bool{},
+		tabs:   tabs{open: map[string]bool{}, changed: make(chan struct{})},
 	}
 	for _, port := range ports {
 		for _, name := range []string{"127.0.0.1", "localhost"} {
@@ -74,9 +79,6 @@ func New(page fs.FS, dir *config.Dir, ports ...string) *Server {
 	s.useDrive = dir.Settings().Storage == config.StorageDrive
 	return s
 }
-
-// Token is the secret of this run. The start link is the only place to show it.
-func (s *Server) Token() string { return s.token }
 
 func (s *Server) Close() error {
 	s.mu.Lock()
@@ -138,6 +140,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/google/use", s.chooseDrive)
 	api.HandleFunc("POST /api/google/disconnect", s.disconnect)
 	api.HandleFunc("POST /api/updates", s.checkForUpdates)
+	api.HandleFunc("PUT /api/tabs/{id}", s.addTab)
+	api.HandleFunc("DELETE /api/tabs/{id}", s.removeTab)
 	api.HandleFunc("GET /api/library", s.getLibrary)
 	api.HandleFunc("PUT /api/library", s.putLibrary)
 	api.HandleFunc("GET /api/icons", s.listIconSets)
@@ -161,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	// state of the sign-in takes its place.
 	mux.HandleFunc("GET /google/callback", s.finishSignIn)
 	mux.HandleFunc("GET /google/done", s.showSignInResult)
+	mux.HandleFunc("POST "+openPath, s.openTab)
 	mux.HandleFunc("/", s.servePage)
 	return s.requireLocal(mux)
 }
@@ -193,6 +198,9 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
 			fail(w, http.StatusUnauthorized, "token", "This page belongs to an earlier start of the app.")
 			return
+		}
+		if isReplaced, _ := s.tabs.replaced(); isReplaced {
+			w.Header().Set(replacedHeader, "true")
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		next.ServeHTTP(w, r)

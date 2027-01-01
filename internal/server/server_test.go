@@ -29,7 +29,7 @@ func start(t *testing.T) *app {
 		t.Fatal(err)
 	}
 	page := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}, "assets/a.js": {Data: []byte("1")}}
-	s := New(page, dir, "8099")
+	s := New(page, dir, NewToken(), "8099")
 	a := &app{T: t, server: s, handler: s.Handler(), folder: t.TempDir()}
 	t.Cleanup(func() { _ = s.Close(); _ = dir.Close() })
 	return a
@@ -39,7 +39,7 @@ func (a *app) do(method, path, body string, headers ...string) *httptest.Respons
 	a.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = host
-	r.Header.Set("Authorization", "Bearer "+a.server.Token())
+	r.Header.Set("Authorization", "Bearer "+a.server.token)
 	for i := 0; i < len(headers); i += 2 {
 		if headers[i] == "Host" {
 			r.Host = headers[i+1]
@@ -77,11 +77,12 @@ func TestEveryAPICallNeedsTheToken(t *testing.T) {
 		{"GET", "/api/drawings/a.kladodraw/backups"}, {"GET", "/api/drawings/a.kladodraw/backups/a"},
 		{"POST", "/api/drawings/a.kladodraw/backups"},
 		{"GET", "/api/icons"}, {"GET", "/api/icons/a"}, {"PUT", "/api/icons/a"}, {"DELETE", "/api/icons/a"},
-		{"GET", "/api/drawings/a.kladodraw/newer"}, {"GET", "/api/google"}, {"POST", "/api/google/sign-in"},
+		{"GET", "/api/drawings/a.kladodraw/newer"}, {"PUT", "/api/tabs/a"}, {"DELETE", "/api/tabs/a"},
+		{"GET", "/api/google"}, {"POST", "/api/google/sign-in"},
 		{"POST", "/api/google/use"}, {"POST", "/api/google/disconnect"}, {"POST", "/api/updates"},
 	}
 	for _, call := range calls {
-		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.Token()} {
+		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.token} {
 			w := a.do(call[0], call[1], "{}", "Authorization", token)
 			if w.Code != http.StatusUnauthorized {
 				t.Errorf("%s %s with a wrong token: %d", call[0], call[1], w.Code)
@@ -114,7 +115,7 @@ func TestPageHasAContentSecurityPolicy(t *testing.T) {
 	if !strings.Contains(policy, "default-src 'none'") || strings.Contains(policy, "http") {
 		t.Fatalf("policy = %q", policy)
 	}
-	if strings.Contains(w.Body.String(), a.server.Token()) {
+	if strings.Contains(w.Body.String(), a.server.token) {
 		t.Fatal("the page holds the token")
 	}
 	a.want(a.do("GET", "/assets/a.js", ""), 200)
@@ -197,7 +198,7 @@ func TestMissingFolderIsReported(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Skip(err) // Windows keeps an open folder
 	}
-	restarted := New(fstest.MapFS{}, a.server.config, "8099")
+	restarted := New(fstest.MapFS{}, a.server.config, NewToken(), "8099")
 	b := &app{T: t, server: restarted, handler: restarted.Handler()}
 	if w := b.want(b.do("GET", "/api/state", ""), 200); !strings.Contains(w.Body.String(), `"savedFolder"`) {
 		t.Fatalf("state = %s", w.Body)
@@ -263,7 +264,7 @@ func TestBackupsOverTheAPI(t *testing.T) {
 // A container listens on one port and is reached on another one.
 func TestThePublishedPortIsAllowedToo(t *testing.T) {
 	a := start(t)
-	s := New(nil, a.server.config, "9000", "8080")
+	s := New(nil, a.server.config, NewToken(), "9000", "8080")
 	defer s.Close()
 	a.server, a.handler = s, s.Handler()
 	for _, good := range []string{"127.0.0.1:9000", "localhost:9000", "127.0.0.1:8080"} {

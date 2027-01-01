@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, setPlace } from "./api";
+import { api, ApiError, setPlace, whenReplaced } from "./api";
 import type { AppState, Theme } from "./api";
 import type { Autosave } from "./autosave";
 import { AboutDialog } from "./components/AboutDialog";
@@ -134,6 +134,13 @@ export const App = () => {
     if (started.current) {
       return;
     }
+  useEffect(() => {
+    whenReplaced(async () => {
+      await settle();
+      setFatal("Another version of Kladodraw was started and opens in its own tab. Your drawing is saved. You can close this tab.");
+    });
+  }, [settle]);
+
     started.current = true;
     api
       .state()
@@ -146,7 +153,7 @@ export const App = () => {
       .catch((error: ApiError) => {
         setFatal(
           error.code === "token"
-            ? "This page is not connected to the running app. Open the link that Kladodraw printed when it started."
+            ? "This page is not connected to the running app. Start Kladodraw again, or open the link that it printed."
             : error.message,
         );
       });
