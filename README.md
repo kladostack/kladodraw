@@ -5,6 +5,7 @@
 <h1 align="center">Kladodraw</h1>
 
 <p align="center">
+  <a href="https://kladodraw.kladostack.com">Website</a> ·
   <a href="doc/README.md">Documentation</a> ·
   <a href="doc/install/README.md">Install</a> ·
   <a href="https://github.com/kladostack/kladodraw/releases">Releases</a>
@@ -74,8 +75,6 @@ There are other ways to install it.
   pages](doc/install/README.md) show how. Please
   [open an issue](https://github.com/kladostack/kladodraw/issues) when something does
   not work.
-- **Google Drive is a preview.** If Google does not let you sign in, keep your
-  drawings in a folder. It can be one that a sync tool shares between computers.
 - **Changes of other people appear after a few seconds.** There are no live cursors.
 
 ## Check a download

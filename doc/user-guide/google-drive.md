@@ -2,11 +2,6 @@
 
 With **Google Drive** selected, drawings are files in your own Google Drive.
 
-Google Drive is a preview. Google may refuse the sign-in for some accounts, or ask you
-to sign in again after a few days. Your changes are kept on your computer until then.
-If Google refuses your account, [use a folder](this-computer.md#share-a-folder). It can
-be one that a sync tool shares between computers.
-
 ## Sign in
 
 1. Click **Google Drive** beside the menu button.
