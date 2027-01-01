@@ -67,14 +67,16 @@ There are other ways to install it.
 | [Homebrew](doc/install/homebrew.md) | Linux and macOS |
 | [Docker or Podman](doc/install/containers.md) | Linux |
 
-## Known limits
+## Good to know
 
-- **macOS and Windows are not tested yet.** The builds exist, but they are not
-  signed. Your system may warn you about them.
-- **Google Drive is open to test users only.** This changes when Google has
-  approved the app. A folder on your computer works for everyone.
-- **There are no live cursors.** Changes of other people appear after a few
-  seconds.
+- **Linux is the main platform today.** The builds for macOS and Windows are early
+  versions. Your system may ask you to confirm the first start, and the [install
+  pages](doc/install/README.md) show how. Please
+  [open an issue](https://github.com/kladostack/kladodraw/issues) when something does
+  not work.
+- **Google Drive is a preview.** If Google does not let you sign in, keep your
+  drawings in a folder. It can be one that a sync tool shares between computers.
+- **Changes of other people appear after a few seconds.** There are no live cursors.
 
 ## Documentation
 

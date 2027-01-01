@@ -51,8 +51,6 @@ This example is for an Intel or AMD processor. For ARM, replace `amd64` with
 
 ## macOS
 
-These steps are not tested yet.
-
 1. Download the file for your Mac and `checksums.txt` from the releases page.
 2. Open a terminal in the download folder, and compare the checksum with the line
    in `checksums.txt`. This example is for an Apple chip:
@@ -71,16 +69,14 @@ These steps are not tested yet.
 
 4. Start it with `~/.local/bin/kladodraw`.
 
-The app is not signed by Apple, so macOS may block it. If you trust the download,
-allow it with this command:
+The app has no Apple signature, so macOS may block the first start. After you checked
+the download in step 2, allow it with this command:
 
 ```sh
 xattr -d com.apple.quarantine ~/.local/bin/kladodraw
 ```
 
 ## Windows
-
-These steps are not tested yet.
 
 1. Download the ZIP file for your computer and `checksums.txt` from the releases
    page.
@@ -95,7 +91,8 @@ These steps are not tested yet.
 3. Unpack the ZIP file into a folder that you keep.
 4. Open `kladodraw.exe`.
 
-The app is not signed, so Windows may warn you before it starts.
+The app has no Windows signature, so Windows may show a warning before the first start.
+After you checked the download in step 2, you can confirm it.
 
 ## Another version
 

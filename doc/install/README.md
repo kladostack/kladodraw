@@ -12,13 +12,16 @@ Every way installs the same app.
 Kladodraw runs on computers with an Intel or AMD processor and on computers with an
 ARM processor. It needs a current browser.
 
-## What is tested
+## Systems
 
 | System | State |
 |---|---|
-| Linux | Tested |
-| macOS | Built, but not tested yet. The app is not signed by Apple |
-| Windows | Built, but not tested yet. The app is not signed |
+| Linux | Main platform |
+| macOS | Early version. macOS may ask you to [allow the app](direct-download.md#macos) |
+| Windows | Early version. Windows may ask you to [confirm the first start](direct-download.md#windows) |
+
+Please [open an issue](https://github.com/kladostack/kladodraw/issues) when something
+does not work on your system.
 
 ## Update
 

@@ -1,7 +1,6 @@
 # Homebrew
 
-Homebrew works on macOS and Linux. Installing Kladodraw with it is not tested yet on
-either system.
+Use this page if you already have Homebrew, on macOS or Linux.
 
 ## Install
 
@@ -24,8 +23,8 @@ On Linux, you can add Kladodraw to your app menu:
 kladodraw --add-app-icon
 ```
 
-On macOS, the app is not signed by Apple, so macOS may block it. If you trust the
-download, allow it with this command:
+The app has no Apple signature, so macOS may block the first start. Allow it with this
+command:
 
 ```sh
 xattr -d com.apple.quarantine "$(command -v kladodraw)"

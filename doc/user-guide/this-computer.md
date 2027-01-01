@@ -17,9 +17,7 @@ If a file cannot be read, Kladodraw tells you and leaves the file as it is.
 ## Share a folder
 
 You can put the folder on a network drive, or in a folder that a sync tool keeps the
-same on several computers. Each person runs Kladodraw on their own computer. Sharing
-was tested with two running copies on one folder. It was not tested with each sync
-tool or kind of network drive.
+same on several computers. Each person runs Kladodraw on their own computer.
 
 Changes of other people appear when the tool has brought the new file to your
 computer. Kladodraw [merges](merging-and-backups.md) them with yours.

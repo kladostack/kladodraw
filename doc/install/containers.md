@@ -1,8 +1,7 @@
 # Docker or Podman
 
 The image is `ghcr.io/kladostack/kladodraw`. It runs on Intel, AMD, and ARM
-processors, and was tested on Linux. Docker Desktop on macOS and Windows was not
-tested.
+processors. The commands on this page are for Linux.
 
 A container differs from the normal app in these points:
 
