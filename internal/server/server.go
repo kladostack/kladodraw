@@ -41,7 +41,9 @@ type Server struct {
 	mu     sync.RWMutex
 	folder string
 	local  *local.Store
-	drive  *connection
+	// localUse counts the requests that use local. Each opened folder has its own.
+	localUse *sync.WaitGroup
+	drive    *connection
 	// driveProblem says why the connected Google Drive could not be opened.
 	driveProblem string
 	useDrive     bool
@@ -100,8 +102,15 @@ func (s *Server) openFolder(folder string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// Not closed at once, because another request may still be using it.
-	s.folder, s.local = folder, opened
+	if old, use := s.local, s.localUse; old != nil {
+		// Another request may still be using it. Windows keeps an open folder from
+		// being renamed or deleted, so it is closed after the last one.
+		go func() {
+			use.Wait()
+			_ = old.Close()
+		}()
+	}
+	s.folder, s.local, s.localUse = folder, opened, new(sync.WaitGroup)
 	return nil
 }
 
@@ -114,8 +123,26 @@ type place struct {
 }
 
 func (s *Server) current() place {
+	now, done := s.use()
+	done()
+	return now
+}
+
+// use is current for a request that reads or writes there. The folder stays open
+// until done is called, also when another one is chosen meanwhile.
+func (s *Server) use() (now place, done func()) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	now = s.place()
+	if now.store == nil || s.useDrive {
+		return now, func() {}
+	}
+	s.localUse.Add(1)
+	return now, s.localUse.Done
+}
+
+// place needs the lock.
+func (s *Server) place() place {
 	switch {
 	case s.useDrive && s.drive != nil:
 		return place{placeID("drive", s.drive.session.Account.ID), "Google Drive, " + s.drive.session.Account.Email, s.drive.store}
@@ -346,7 +373,8 @@ func (s *Server) chooseFolder(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) withStore(handle func(store.Store, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		now := s.current()
+		now, done := s.use()
+		defer done()
 		if now.store == nil {
 			fail(w, http.StatusConflict, "no-folder", "Choose a folder first.")
 			return
