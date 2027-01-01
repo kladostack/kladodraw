@@ -13,7 +13,6 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -160,7 +159,7 @@ func run(o options) error {
 	if !o.noBrowser {
 		app.OnOpen(build, openPage)
 	}
-	httpServer := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	httpServer := server.NewHTTP(app.Handler())
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 
@@ -198,12 +197,7 @@ func run(o options) error {
 	case <-ctx.Done():
 	}
 	// Let a running save finish.
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := httpServer.Shutdown(shutdown); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	return nil
+	return httpServer.Stop(10 * time.Second)
 }
 
 // buildID tells two builds apart, also without a release number.
