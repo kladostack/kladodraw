@@ -172,3 +172,10 @@ export const rectangle = (id: string, x = 0) => ({
 });
 
 export const drawing = (...elements: object[]) => JSON.stringify({ type: "kladodraw", version: 2, elements });
+
+/** The dialog takes the focus a moment after it appears, and needs it for Escape. */
+export const closeHelp = async (page: Page) => {
+  await expect(page.locator(".Modal__content")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".HelpDialog")).toHaveCount(0);
+};

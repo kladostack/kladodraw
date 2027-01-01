@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { canvas, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
+import { canvas, closeHelp, drawing, drawRectangle, expect, rectangle, saved, test } from "./app";
 import { zip } from "./zip";
 
 test("choose a folder, draw, restart, and continue", async ({ app, page }) => {
@@ -201,7 +201,7 @@ test("fonts, export, and dialogs contact nothing except localhost", async ({ app
   await page.keyboard.press("Shift+?");
   await expect(page.locator(".HelpDialog")).toBeVisible();
   await expect(page.locator(".HelpDialog a")).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await closeHelp(page);
   await page.getByTestId("main-menu-trigger").click();
   await page.getByText("About", { exact: true }).click();
   await expect(page.locator(".notices")).toContainText("SIL OPEN FONT LICENSE");
@@ -432,8 +432,7 @@ for (const width of [1280, 950]) {
     await expect(panel).toHaveCount(0);
     await button("Help").click();
     await expect(page.locator(".HelpDialog")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".HelpDialog")).toHaveCount(0);
+    await closeHelp(page);
   });
 }
 
