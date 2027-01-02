@@ -2,6 +2,7 @@ import React, { useContext } from "react";
 import { flushSync } from "react-dom";
 
 import { isDraggableTool } from "../scene/comparisons";
+import { styleTypeOf } from "../element/typeChecks";
 import type { DraggableTool } from "../scene/comparisons";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 import rough from "roughjs/bin/rough";
@@ -460,6 +461,7 @@ import {
 import { cropElement } from "../element/cropElement";
 import { wrapText } from "../element/textWrapping";
 import { actionCopyElementLink } from "../actions/actionElementLink";
+import { isPointOnElement } from "../element/linkedDrawing";
 import { isElementLink, parseElementLinkFromURL } from "../element/elementLink";
 import {
   isMeasureTextSupported,
@@ -756,6 +758,8 @@ class App extends React.Component<AppProps, AppState> {
         updateFrameRendering: this.updateFrameRendering,
         toggleSidebar: this.toggleSidebar,
         getInsertPosition: this.getInsertPosition,
+        editText: this.editText,
+        loadFiles: this.loadFiles,
         onChange: (cb) => this.onChangeEmitter.on(cb),
         onPointerDown: (cb) => this.onPointerDownEmitter.on(cb),
         onPointerUp: (cb) => this.onPointerUpEmitter.on(cb),
@@ -3834,6 +3838,18 @@ class App extends React.Component<AppProps, AppState> {
     },
   );
 
+  /** Adds images that can be drawn at once when an element starts to use them. */
+  public loadFiles = async (files: BinaryFileData[]) => {
+    this.addMissingFiles(files);
+    await _updateImageCache({
+      imageCache: this.imageCache,
+      fileIds: files
+        .map(({ id }) => id)
+        .filter((id) => !this.imageCache.has(id)),
+      files: this.files,
+    });
+  };
+
   private addMissingFiles = (
     files: BinaryFiles | BinaryFileData[],
     replace = false,
@@ -4489,7 +4505,9 @@ class App extends React.Component<AppProps, AppState> {
         if (
           event.key === KEYS.G &&
           (hasBackground(this.state.activeTool.type) ||
-            selectedElements.some((element) => hasBackground(element.type)))
+            selectedElements.some((element) =>
+              hasBackground(styleTypeOf(element)),
+            ))
         ) {
           this.setState({ openPopup: "elementBackground" });
           event.stopPropagation();
@@ -5168,6 +5186,29 @@ class App extends React.Component<AppProps, AppState> {
 
     return isTextBindableContainer(hitElement, false) ? hitElement : null;
   }
+
+  /** Starts editing a text that is on the canvas already. */
+  public editText = (text: NonDeleted<KladodrawTextElement>) => {
+    const container = getContainerElement(
+      text,
+      this.scene.getNonDeletedElementsMap(),
+    );
+    this.setState(
+      {
+        selectedElementIds: makeNextSelectedElementIds(
+          { [(container ?? text).id]: true },
+          this.state,
+        ),
+        selectedGroupIds: {},
+      },
+      () =>
+        this.startTextEditing({
+          sceneX: text.x + text.width / 2,
+          sceneY: text.y + text.height / 2,
+          container,
+        }),
+    );
+  };
 
   private startTextEditing = ({
     sceneX,
@@ -10629,6 +10670,21 @@ class App extends React.Component<AppProps, AppState> {
     }
   };
 
+  /** A shape without a background is otherwise found on its border only. */
+  private getEmptyShapeAtPosition = (x: number, y: number) => {
+    if (!this.props.getElementMenuItems) {
+      return null;
+    }
+    const elements = this.scene.getNonDeletedElements();
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    for (let index = elements.length - 1; index >= 0; index--) {
+      if (isPointOnElement(elements[index], x, y, elementsMap)) {
+        return elements[index];
+      }
+    }
+    return null;
+  };
+
   private handleCanvasContextMenu = (
     event: React.MouseEvent<HTMLElement | HTMLCanvasElement>,
   ) => {
@@ -10647,10 +10703,11 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const { x, y } = viewportCoordsToSceneCoords(event, this.state);
-    const element = this.getElementAtPosition(x, y, {
-      preferSelected: true,
-      includeLockedElements: true,
-    });
+    const element =
+      this.getElementAtPosition(x, y, {
+        preferSelected: true,
+        includeLockedElements: true,
+      }) ?? this.getEmptyShapeAtPosition(x, y);
 
     const selectedElements = this.scene.getSelectedElements(this.state);
     const isHittingCommonBoundBox =
@@ -10668,6 +10725,12 @@ class App extends React.Component<AppProps, AppState> {
     const top = event.clientY - offsetTop;
 
     trackEvent("contextMenu", "openContextMenu", type);
+
+    const hostItems: ContextMenuItems =
+      (element && this.props.getElementMenuItems?.(element, { x, y })) || [];
+    if (hostItems.length) {
+      hostItems.push(CONTEXT_MENU_SEPARATOR);
+    }
 
     this.setState(
       {
@@ -10692,7 +10755,11 @@ class App extends React.Component<AppProps, AppState> {
       },
       () => {
         this.setState({
-          contextMenu: { top, left, items: this.getContextMenuItems(type) },
+          contextMenu: {
+            top,
+            left,
+            items: [...hostItems, ...this.getContextMenuItems(type)],
+          },
         });
       },
     );

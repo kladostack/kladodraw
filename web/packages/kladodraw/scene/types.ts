@@ -1,3 +1,4 @@
+import type { LinkDecoration } from "../element/linkedDrawing";
 import type { RoughCanvas } from "roughjs/bin/canvas";
 import type { Drawable } from "roughjs/bin/core";
 import type {
@@ -35,6 +36,8 @@ export type StaticCanvasRenderConfig = {
   embedsValidationStatus: EmbedsValidationStatus;
   elementsPendingErasure: ElementsPendingErasure;
   pendingFlowchartNodes: PendingKladodrawElements | null;
+  /** set by the scene renderer, and not when exporting */
+  links?: LinkDecoration;
 };
 
 export type SVGRenderConfig = {

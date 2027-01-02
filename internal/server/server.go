@@ -132,9 +132,17 @@ func (s *Server) current() place {
 // until done is called, also when another one is chosen meanwhile.
 func (s *Server) use() (now place, done func()) {
 	s.mu.RLock()
+	useDrive := s.useDrive
+	s.mu.RUnlock()
+	return s.useIn(useDrive)
+}
+
+// useIn is use for Google Drive or for the folder, whichever is in use.
+func (s *Server) useIn(useDrive bool) (now place, done func()) {
+	s.mu.RLock()
 	defer s.mu.RUnlock()
-	now = s.place()
-	if now.store == nil || s.useDrive {
+	now = s.place(useDrive)
+	if now.store == nil || useDrive {
 		return now, func() {}
 	}
 	s.localUse.Add(1)
@@ -142,11 +150,11 @@ func (s *Server) use() (now place, done func()) {
 }
 
 // place needs the lock.
-func (s *Server) place() place {
+func (s *Server) place(useDrive bool) place {
 	switch {
-	case s.useDrive && s.drive != nil:
+	case useDrive && s.drive != nil:
 		return place{placeID("drive", s.drive.session.Account.ID), "Google Drive, " + s.drive.session.Account.Email, s.drive.store}
-	case !s.useDrive && s.local != nil:
+	case !useDrive && s.local != nil:
 		return place{placeID("folder", s.folder), s.folder, s.local}
 	}
 	return place{}
@@ -185,6 +193,10 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/drawings/{name}/backups", s.withStore(s.listBackups))
 	api.HandleFunc("GET /api/drawings/{name}/backups/{id}", s.withStore(s.getBackup))
 	api.HandleFunc("POST /api/drawings/{name}/backups", s.withStore(s.saveBackup))
+
+	api.HandleFunc("GET /api/storages/{storage}/drawings", s.inStorage(listForLink))
+	api.HandleFunc("GET /api/storages/{storage}/drawings/{name}", s.inStorage(s.findDrawing))
+	api.HandleFunc("PUT /api/storages/{storage}/drawings/{name}", s.inStorage(createDrawing))
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", s.requireToken(api))

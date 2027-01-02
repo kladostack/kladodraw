@@ -1,0 +1,298 @@
+diff --git a/kladodraw/actions/actionProperties.tsx b/kladodraw/actions/actionProperties.tsx
+--- a/kladodraw/actions/actionProperties.tsx
++++ b/kladodraw/actions/actionProperties.tsx
+@@ -1,7 +1,12 @@
+ import { isPathALoop } from "../shapes";
+ import { canChangeRoundness } from "../scene/comparisons";
+ import { isAutoCurve } from "../element/autoCurve";
+-import { isImageElement, keepsColors } from "../element/typeChecks";
++import {
++  isImageElement,
++  isShapeIcon,
++  keepsColors,
++  styleTypeOf,
++} from "../element/typeChecks";
+ import { useEffect, useMemo, useRef, useState } from "react";
+ import type { AppClassProperties, AppState, Primitive } from "../types";
+ import type { CaptureUpdateActionType } from "../store";
+@@ -296,7 +301,7 @@ export const actionChangeStrokeColor = register({
+           elements,
+           appState,
+           (el) => {
+-            return hasStrokeColor(el.type)
++            return hasStrokeColor(styleTypeOf(el))
+               ? newElementWith(el, {
+                   strokeColor: value.currentItemStrokeColor,
+                 })
+@@ -1354,7 +1359,7 @@ export const actionChangeRoundness = register({
+   perform: (elements, appState, value) => {
+     return {
+       elements: changeProperty(elements, appState, (el) => {
+-        if (isElbowArrow(el) || isAutoCurve(el)) {
++        if (isElbowArrow(el) || isAutoCurve(el) || isShapeIcon(el)) {
+           return el;
+         }
+ 
+diff --git a/kladodraw/components/Actions.tsx b/kladodraw/components/Actions.tsx
+--- a/kladodraw/components/Actions.tsx
++++ b/kladodraw/components/Actions.tsx
+@@ -51,6 +51,7 @@ import {
+ import { KEYS } from "../keys";
+ import { CLASSES, MIME_TYPES } from "../constants";
+ import { isDraggableTool, isIconTool } from "../scene/comparisons";
++import { isShapeIcon, styleTypeOf } from "../element/typeChecks";
+ import { alignActionsPredicate } from "../actions/actionAlign";
+ 
+ export const canChangeStrokeColor = (
+@@ -72,7 +73,7 @@ export const canChangeStrokeColor = (
+       commonSelectedType !== "image" &&
+       commonSelectedType !== "frame" &&
+       commonSelectedType !== "magicframe") ||
+-    targetElements.some((element) => hasStrokeColor(element.type))
++    targetElements.some((element) => hasStrokeColor(styleTypeOf(element)))
+   );
+ };
+ 
+@@ -82,7 +83,7 @@ export const canChangeBackgroundColor = (
+ ) => {
+   return (
+     hasBackground(appState.activeTool.type) ||
+-    targetElements.some((element) => hasBackground(element.type))
++    targetElements.some((element) => hasBackground(styleTypeOf(element)))
+   );
+ };
+ 
+@@ -118,7 +119,7 @@ export const SelectedShapeActions = ({
+       !isTransparent(appState.currentItemBackgroundColor)) ||
+     targetElements.some(
+       (element) =>
+-        hasBackground(element.type) && !isTransparent(element.backgroundColor),
++        hasBackground(styleTypeOf(element)) && !isTransparent(element.backgroundColor),
+     );
+ 
+   const showLinkIcon =
+@@ -151,7 +152,7 @@ export const SelectedShapeActions = ({
+       {showFillIcons && renderAction("changeFillStyle")}
+ 
+       {(hasStrokeWidth(appState.activeTool.type) ||
+-        targetElements.some((element) => hasStrokeWidth(element.type))) &&
++        targetElements.some((element) => hasStrokeWidth(styleTypeOf(element)))) &&
+         renderAction("changeStrokeWidth")}
+ 
+       {(appState.activeTool.type === "freedraw" ||
+@@ -159,7 +160,7 @@ export const SelectedShapeActions = ({
+         renderAction("changeStrokeShape")}
+ 
+       {(hasStrokeStyle(appState.activeTool.type) ||
+-        targetElements.some((element) => hasStrokeStyle(element.type))) && (
++        targetElements.some((element) => hasStrokeStyle(styleTypeOf(element)))) && (
+         <>
+           {renderAction("changeStrokeStyle")}
+           {renderAction("changeSloppiness")}
+@@ -167,7 +168,9 @@ export const SelectedShapeActions = ({
+       )}
+ 
+       {(canChangeRoundness(appState.activeTool.type) ||
+-        targetElements.some((element) => canChangeRoundness(element.type))) && (
++        targetElements.some(
++          (element) => canChangeRoundness(element.type) && !isShapeIcon(element),
++        )) && (
+         <>{renderAction("changeRoundness")}</>
+       )}
+ 
+diff --git a/kladodraw/components/App.tsx b/kladodraw/components/App.tsx
+--- a/kladodraw/components/App.tsx
++++ b/kladodraw/components/App.tsx
+@@ -2,6 +2,7 @@ import React, { useContext } from "react";
+ import { flushSync } from "react-dom";
+ 
+ import { isDraggableTool } from "../scene/comparisons";
++import { styleTypeOf } from "../element/typeChecks";
+ import type { DraggableTool } from "../scene/comparisons";
+ import type { RoughCanvas } from "roughjs/bin/canvas";
+ import rough from "roughjs/bin/rough";
+@@ -758,6 +759,7 @@ class App extends React.Component<AppProps, AppState> {
+         toggleSidebar: this.toggleSidebar,
+         getInsertPosition: this.getInsertPosition,
+         editText: this.editText,
++        loadFiles: this.loadFiles,
+         onChange: (cb) => this.onChangeEmitter.on(cb),
+         onPointerDown: (cb) => this.onPointerDownEmitter.on(cb),
+         onPointerUp: (cb) => this.onPointerUpEmitter.on(cb),
+@@ -3836,6 +3838,18 @@ class App extends React.Component<AppProps, AppState> {
+     },
+   );
+ 
++  /** Adds images that can be drawn at once when an element starts to use them. */
++  public loadFiles = async (files: BinaryFileData[]) => {
++    this.addMissingFiles(files);
++    await _updateImageCache({
++      imageCache: this.imageCache,
++      fileIds: files
++        .map(({ id }) => id)
++        .filter((id) => !this.imageCache.has(id)),
++      files: this.files,
++    });
++  };
++
+   private addMissingFiles = (
+     files: BinaryFiles | BinaryFileData[],
+     replace = false,
+@@ -4491,7 +4505,9 @@ class App extends React.Component<AppProps, AppState> {
+         if (
+           event.key === KEYS.G &&
+           (hasBackground(this.state.activeTool.type) ||
+-            selectedElements.some((element) => hasBackground(element.type)))
++            selectedElements.some((element) =>
++              hasBackground(styleTypeOf(element)),
++            ))
+         ) {
+           this.setState({ openPopup: "elementBackground" });
+           event.stopPropagation();
+diff --git a/kladodraw/components/ContextMenu.scss b/kladodraw/components/ContextMenu.scss
+--- a/kladodraw/components/ContextMenu.scss
++++ b/kladodraw/components/ContextMenu.scss
+@@ -73,6 +73,14 @@
+     }
+   }
+ 
++  .context-menu-item.unavailable,
++  .context-menu-item.unavailable:hover {
++    color: var(--popup-text-color);
++    background-color: transparent;
++    cursor: default;
++    opacity: 0.5;
++  }
++
+   .context-menu-item:focus {
+     z-index: 1;
+   }
+diff --git a/kladodraw/components/ContextMenu.tsx b/kladodraw/components/ContextMenu.tsx
+--- a/kladodraw/components/ContextMenu.tsx
++++ b/kladodraw/components/ContextMenu.tsx
+@@ -82,8 +82,18 @@ export const ContextMenu = React.memo(
+ 
+             if ("onSelect" in item) {
+               return (
+-                <li key={idx} onClick={() => onClose(item.onSelect)}>
+-                  <button type="button" className="context-menu-item">
++                <li
++                  key={idx}
++                  onClick={() => !item.disabledReason && onClose(item.onSelect)}
++                >
++                  <button
++                    type="button"
++                    className={clsx("context-menu-item", {
++                      unavailable: item.disabledReason,
++                    })}
++                    aria-disabled={!!item.disabledReason}
++                    title={item.disabledReason}
++                  >
+                     <div className="context-menu-item__label">{item.text}</div>
+                   </button>
+                 </li>
+diff --git a/kladodraw/element/typeChecks.ts b/kladodraw/element/typeChecks.ts
+--- a/kladodraw/element/typeChecks.ts
++++ b/kladodraw/element/typeChecks.ts
+@@ -347,3 +347,14 @@ export const isBounds = (box: unknown): box is Bounds =>
+  */
+ export const keepsColors = (element: KladodrawElement) =>
+   element.type === "image" && element.customData?.keepColors === true;
++
++/**
++ * An image that the host made from several shapes. The host draws it again when
++ * its stroke or background changes.
++ */
++export const isShapeIcon = (element: KladodrawElement) =>
++  element.type === "image" && !!element.customData?.shapeIcon;
++
++/** The type that decides which properties an element offers. */
++export const styleTypeOf = (element: KladodrawElement) =>
++  isShapeIcon(element) ? "rectangle" : element.type;
+diff --git a/kladodraw/tests/shapeIcon.test.tsx b/kladodraw/tests/shapeIcon.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/kladodraw/tests/shapeIcon.test.tsx
+@@ -0,0 +1,62 @@
++import React from "react";
++import { vi } from "vitest";
++import { Kladodraw } from "../index";
++import {
++  actionChangeBackgroundColor,
++  actionChangeRoundness,
++  actionChangeStrokeColor,
++  actionChangeStrokeWidth,
++} from "../actions/actionProperties";
++import type { KladodrawElement } from "../element/types";
++import { API } from "./helpers/api";
++import { act, fireEvent, GlobalTestState, render, screen } from "./test-utils";
++
++const { h } = window;
++
++const image = (customData?: object) =>
++  ({ ...API.createElement({ type: "image", x: 0, y: 0, width: 200, height: 100 }), customData }) as KladodrawElement;
++const icon = () => image({ shapeIcon: { outer: "a", shown: {} } });
++const run = (action: any, value: any) => act(() => h.app.actionManager.executeAction(action, "ui", value));
++
++describe("an image that the host made from shapes", () => {
++  it("offers the properties of a shape, and a normal image does not", async () => {
++    await render(<Kladodraw />);
++    for (const [element, count] of [[icon(), 1], [image(), 0]] as const) {
++      API.setElements([element]);
++      API.setSelectedElements([element]);
++      for (const name of ["Stroke", "Background", "Stroke width", "Stroke style", "Sloppiness"]) {
++        expect(screen.queryAllByText(name), name).toHaveLength(count);
++      }
++      expect(screen.queryAllByText("Edges")).toHaveLength(1 - count);
++    }
++  });
++
++  it("takes them over, except for the edges", async () => {
++    await render(<Kladodraw />);
++    const [element, plain] = [icon(), image()];
++    API.setElements([element, plain]);
++    API.setSelectedElements([element, plain]);
++    run(actionChangeStrokeColor, { currentItemStrokeColor: "#ff0000" });
++    run(actionChangeBackgroundColor, { currentItemBackgroundColor: "#00ff00" });
++    run(actionChangeStrokeWidth, 4);
++    run(actionChangeRoundness, "sharp");
++    expect(h.elements[0]).toMatchObject({ strokeColor: "#ff0000", backgroundColor: "#00ff00", strokeWidth: 4, roundness: element.roundness });
++    expect(element.roundness).not.toBeNull();
++    expect(h.elements[1].roundness).toBeNull();
++    expect(h.elements[1].strokeColor).toBe(plain.strokeColor);
++  });
++});
++
++it("a menu entry of the host can be unavailable, with a reason", async () => {
++  const onSelect = vi.fn();
++  await render(<Kladodraw getElementMenuItems={() => [{ text: "Host entry", onSelect, disabledReason: "Not now" }]} />);
++  API.setAppState({ height: 1000, width: 1000 });
++  API.setElements([API.createElement({ type: "rectangle", x: 0, y: 0, width: 200, height: 100 })]);
++  fireEvent.contextMenu(GlobalTestState.interactiveCanvas, { button: 2, clientX: 100, clientY: 50 });
++  const entry = screen.getByRole("button", { name: "Host entry" });
++  expect(entry.getAttribute("aria-disabled")).toBe("true");
++  expect(entry.title).toBe("Not now");
++  fireEvent.click(entry);
++  expect(onSelect).not.toHaveBeenCalled();
++  expect(screen.queryByText("Host entry")).not.toBeNull();
++});
+diff --git a/kladodraw/types.ts b/kladodraw/types.ts
+--- a/kladodraw/types.ts
++++ b/kladodraw/types.ts
+@@ -613,6 +613,8 @@ export interface KladodrawProps {
+ export type HostMenuItem = {
+   text: string;
+   onSelect: () => void;
++  /** greys the entry out, and is shown as its tooltip */
++  disabledReason?: string;
+ };
+ 
+ export type SceneData = {
+@@ -815,6 +817,7 @@ export interface KladodrawImperativeAPI {
+   toggleSidebar: InstanceType<typeof App>["toggleSidebar"];
+   getInsertPosition: InstanceType<typeof App>["getInsertPosition"];
+   editText: InstanceType<typeof App>["editText"];
++  loadFiles: InstanceType<typeof App>["loadFiles"];
+   /**
+    * Disables rendering of frames (including element clipping), but currently
+    * the frames are still interactive in edit mode. As such, this API should be

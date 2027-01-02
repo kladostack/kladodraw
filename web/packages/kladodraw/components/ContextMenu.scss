@@ -73,6 +73,14 @@
     }
   }
 
+  .context-menu-item.unavailable,
+  .context-menu-item.unavailable:hover {
+    color: var(--popup-text-color);
+    background-color: transparent;
+    cursor: default;
+    opacity: 0.5;
+  }
+
   .context-menu-item:focus {
     z-index: 1;
   }

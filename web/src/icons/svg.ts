@@ -1,7 +1,7 @@
 const ACTIVE = "script, foreignObject, iframe, object, embed, audio, video";
 const LINKS = ["href", "xlink:href", "src"];
 
-const isLocal = (link: string) => /^\s*(#|data:image\/)/i.test(link);
+const isLocal = (link: string) => /^\s*(#|data:(image|font)\/)/i.test(link);
 /** Style text that loads something from outside the file. */
 const loadsMore = (style: string) =>
   /@import/i.test(style) || [...style.matchAll(/url\(\s*["']?([^"')]*)/gi)].some(([, link]) => !isLocal(link));

@@ -54,6 +54,44 @@ drawing that uses it.
 Dark mode changes the colors of SVG images. Select the image and turn on **Keep colors
 in dark mode** to keep them close to the original.
 
+### Make an icon from shapes
+
+You can turn shapes that you drew into one icon, and use it like a loaded one.
+
+1. Draw everything inside one outer shape. It can be a rectangle, a diamond, an
+   ellipse, or a closed line.
+2. Select the outer shape and everything in it.
+3. Right-click the selection and choose **Convert to a custom icon**.
+4. Enter a name, choose a section, and click **Convert**.
+
+For example, draw a square with a circle and two lines in it, and name it `Scanner`.
+The shapes become one icon at the same place, and a search for `scanner` in **Custom
+Icons** finds it. When you drag it to the canvas, it gets the size of a new square.
+
+The sections are **My icons** and the folders of the sets that you loaded. The icon
+stays when you load its set again.
+
+Select the icon to change how it looks. At first it keeps the colors of your shapes.
+
+| Property | What changes |
+|---|---|
+| **Stroke** | The color of every line and text |
+| **Background** and **Fill** | The outer shape only |
+| **Stroke width**, **Stroke style**, and **Sloppiness** | Every line and border |
+
+**Convert to a custom icon** is grey when no outer shape holds everything else, such as
+with two squares side by side. Undo brings the shapes back. After that, an icon on the
+canvas cannot be taken apart.
+
+An icon can have up to 1 MB, so leave out large pictures. Its file also holds the
+shapes that it was made from, with their first colors. Keep that in mind when you share
+a drawing that uses it.
+
+## Link to another drawing
+
+Right-click an object and choose **Link to a drawing**. The page about
+[linked drawings](linked-drawings.md) has the details.
+
 ## Link a drawing to a page
 
 Choose **Link to a page** in the menu, and enter an address such as

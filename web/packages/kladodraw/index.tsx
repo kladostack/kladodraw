@@ -54,6 +54,7 @@ const KladodrawBase = (props: KladodrawProps) => {
     aiEnabled,
     showDeprecatedFonts,
     onSceneFile,
+    getElementMenuItems,
   } = props;
 
   const canvasActions = props.UIOptions?.canvasActions;
@@ -146,6 +147,7 @@ const KladodrawBase = (props: KladodrawProps) => {
           aiEnabled={aiEnabled !== false}
           showDeprecatedFonts={showDeprecatedFonts}
           onSceneFile={onSceneFile}
+          getElementMenuItems={getElementMenuItems}
         >
           {children}
         </App>

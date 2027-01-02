@@ -95,7 +95,7 @@ export class App {
     return path.join(this.folder, `${title}.kladodraw`);
   }
 
-  shapes(title: string): { type: string; text?: string }[] {
+  shapes(title: string): { type: string; text?: string; [more: string]: any }[] {
     return JSON.parse(fs.readFileSync(this.file(title), "utf8")).elements;
   }
 
@@ -170,6 +170,38 @@ export const drawRectangle = async (page: Page, x: number, y: number) => {
 export const rectangle = (id: string, x = 0) => ({
   id, type: "rectangle", x, y: 0, width: 100, height: 80, version: 1, versionNonce: 1, seed: 1,
 });
+
+interface Shape {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  [more: string]: any;
+}
+
+export const shape = (type: string, id: string, x: number, y: number, width: number, height: number, more: object = {}): Shape => ({
+  ...rectangle(id, x), type, y, width, height, strokeColor: "#1e1e1e", backgroundColor: "transparent", ...more,
+});
+
+/** From drawing coordinates to the page, for a drawing that was just opened. */
+export const placesIn = async (page: Page, shapes: Shape[]) => {
+  await expect(canvas(page)).toBeVisible();
+  await page.waitForTimeout(500); // the editor centers the shapes after it loaded
+  const box = (await canvas(page).boundingBox())!;
+  const middle = (start: "x" | "y", size: "width" | "height") =>
+    (Math.min(...shapes.map((item) => item[start])) + Math.max(...shapes.map((item) => item[start] + item[size]))) / 2;
+  // They are centered in the window, and the panel buttons cover a part of it.
+  const [left, top] = [page.viewportSize()!.width / 2 - middle("x", "width"), box.y + box.height / 2 - middle("y", "height")];
+  return (x: number, y: number) => [left + x, top + y] as const;
+};
+
+/** Opens the menu of an object, and chooses an entry. */
+export const chooseFromMenu = async (page: Page, [x, y]: readonly [number, number], entry: string) => {
+  await page.mouse.click(x, y, { button: "right" });
+  await page.locator(".context-menu").getByRole("button", { name: entry, exact: true }).click();
+};
 
 export const drawing = (...elements: object[]) => JSON.stringify({ type: "kladodraw", version: 2, elements });
 

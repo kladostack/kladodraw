@@ -29,8 +29,8 @@ browser.
 - **You can share a drawing.** When two people change it, Kladodraw merges both
   sets of changes.
 - **Arrows stay attached.** Move a shape, and its arrows follow.
-- **You bring your own icons.** Load SVG and PNG files, and drag them into any
-  drawing.
+- **You bring your own icons.** Load SVG and PNG files, or turn your own shapes into
+  an icon.
 - **It works offline.** Only Google Drive needs a connection.
 
 ## Why it exists

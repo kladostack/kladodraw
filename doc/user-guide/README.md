@@ -4,6 +4,7 @@
 |---|---|
 | [Getting started](getting-started.md) | The first start, the first drawing, and how to stop |
 | [Drawing](drawing.md) | Tools, arrows, the library, icons, and exporting |
+| [Linked drawings](linked-drawings.md) | Objects that lead to another drawing |
 | [Drawings on this computer](this-computer.md) | The folder, and folders that a sync tool shares |
 | [Drawings in Google Drive](google-drive.md) | Signing in, sharing, and working offline |
 | [Merging and backups](merging-and-backups.md) | What happens when two people change a drawing, and how to go back |

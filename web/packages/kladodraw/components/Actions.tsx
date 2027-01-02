@@ -51,6 +51,7 @@ import {
 import { KEYS } from "../keys";
 import { CLASSES, MIME_TYPES } from "../constants";
 import { isDraggableTool, isIconTool } from "../scene/comparisons";
+import { isShapeIcon, styleTypeOf } from "../element/typeChecks";
 import { alignActionsPredicate } from "../actions/actionAlign";
 
 export const canChangeStrokeColor = (
@@ -72,7 +73,7 @@ export const canChangeStrokeColor = (
       commonSelectedType !== "image" &&
       commonSelectedType !== "frame" &&
       commonSelectedType !== "magicframe") ||
-    targetElements.some((element) => hasStrokeColor(element.type))
+    targetElements.some((element) => hasStrokeColor(styleTypeOf(element)))
   );
 };
 
@@ -82,7 +83,7 @@ export const canChangeBackgroundColor = (
 ) => {
   return (
     hasBackground(appState.activeTool.type) ||
-    targetElements.some((element) => hasBackground(element.type))
+    targetElements.some((element) => hasBackground(styleTypeOf(element)))
   );
 };
 
@@ -118,7 +119,7 @@ export const SelectedShapeActions = ({
       !isTransparent(appState.currentItemBackgroundColor)) ||
     targetElements.some(
       (element) =>
-        hasBackground(element.type) && !isTransparent(element.backgroundColor),
+        hasBackground(styleTypeOf(element)) && !isTransparent(element.backgroundColor),
     );
 
   const showLinkIcon =
@@ -151,7 +152,7 @@ export const SelectedShapeActions = ({
       {showFillIcons && renderAction("changeFillStyle")}
 
       {(hasStrokeWidth(appState.activeTool.type) ||
-        targetElements.some((element) => hasStrokeWidth(element.type))) &&
+        targetElements.some((element) => hasStrokeWidth(styleTypeOf(element)))) &&
         renderAction("changeStrokeWidth")}
 
       {(appState.activeTool.type === "freedraw" ||
@@ -159,7 +160,7 @@ export const SelectedShapeActions = ({
         renderAction("changeStrokeShape")}
 
       {(hasStrokeStyle(appState.activeTool.type) ||
-        targetElements.some((element) => hasStrokeStyle(element.type))) && (
+        targetElements.some((element) => hasStrokeStyle(styleTypeOf(element)))) && (
         <>
           {renderAction("changeStrokeStyle")}
           {renderAction("changeSloppiness")}
@@ -167,7 +168,9 @@ export const SelectedShapeActions = ({
       )}
 
       {(canChangeRoundness(appState.activeTool.type) ||
-        targetElements.some((element) => canChangeRoundness(element.type))) && (
+        targetElements.some(
+          (element) => canChangeRoundness(element.type) && !isShapeIcon(element),
+        )) && (
         <>{renderAction("changeRoundness")}</>
       )}
 

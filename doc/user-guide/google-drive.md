@@ -13,7 +13,9 @@ Kladodraw can only see files that you create or open with it. It cannot see the 
 of your Google Drive. New drawings go to a folder named **Kladodraw**.
 
 Switching between **This computer** and **Google Drive** never moves or copies a
-drawing. To bring one over, use **Import a file**.
+drawing. To bring one over, use **Import a file**. An object in one place can
+[link to a drawing](linked-drawings.md#link-between-this-computer-and-google-drive) in
+the other.
 
 ## Open a drawing that is already there
 

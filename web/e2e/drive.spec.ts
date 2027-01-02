@@ -3,7 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { App, canvas, drawing, drawRectangle, expect, rectangle, test as base } from "./app";
+import { App, canvas, chooseFromMenu, drawing, drawRectangle, expect, placesIn, rectangle, shape, test as base } from "./app";
 import { fakeGoogle } from "./build";
 
 /** Drives the fake Google. See internal/google/fake/server. */
@@ -306,4 +306,107 @@ test("a sign-in that is over matters only for Google Drive", async ({ app, googl
   await google.do("account", "second");
   await dialog.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(drawings(page)).toContainText("Signed in as second@example.com");
+});
+
+test("links lead from this computer to Google Drive and back", async ({ app, google, page }) => {
+  const shapes = [shape("rectangle", "box", 0, 0, 240, 120)];
+  app.prepare({ Plan: drawing(...shapes) }, "Plan.kladodraw");
+  app.google = google.address;
+  await google.do("account", "first");
+  await page.goto(await app.start());
+  const at = await placesIn(page, shapes);
+  const dialog = page.locator("dialog"); // the engine has other elements with this role
+  const back = page.getByRole("button", { name: /^Back to/ });
+  const inUse = (storage: string) => expect(page.getByRole("radio", { name: storage })).toBeChecked();
+
+  // The sign-in starts from the dialog, and the open drawing stays.
+  await chooseFromMenu(page, at(30, 20), "Create and link a new drawing");
+  await dialog.getByRole("radio", { name: "Google Drive" }).click();
+  await expect(dialog).toContainText("Sign in to Google Drive to link to a drawing there.");
+  await dialog.getByRole("button", { name: "Sign in with Google" }).click();
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Cloud");
+  await dialog.getByRole("button", { name: "Create and link" }).click();
+  await expect(dialog).toHaveCount(0);
+  await inUse("This computer");
+  await expect.poll(() => (app.shapes("Plan")[0] as any).customData?.linkedDrawing).toEqual({ name: "Cloud.kladodraw", storage: "drive" });
+  expect(app.titles()).toEqual(["Plan.kladodraw"]);
+  await page.mouse.move(...at(30, 20));
+  await expect(page.getByRole("tooltip")).toHaveText("Cloud in Google Drive");
+
+  const open = () => chooseFromMenu(page, at(30, 20), "Open linked drawing");
+  await open();
+  await expect(page).toHaveTitle("Cloud - Kladodraw");
+  await inUse("Google Drive");
+  await drawRectangle(page, 500, 300);
+  await back.click(); // the change is saved on the way
+  await expect(page).toHaveTitle("Plan - Kladodraw");
+  await inUse("This computer");
+  // Google gets the file a moment later, and its content after that.
+  await expect.poll(() => google.do("find", "Cloud.kladodraw")).not.toBe("");
+  const id = await google.do("find", "Cloud.kladodraw");
+  await expect.poll(async () => (await google.shapes(id).catch(() => [])).length, { timeout: 15_000 }).toBe(1);
+  expect(app.shapes("Plan").map((item) => item.id)).toContain("box");
+
+  // A sign-in that ended blocks nothing, and the link opens after a new one.
+  await google.do("revoke");
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await chooseFromMenu(page, at(30, 20), "Link to another drawing");
+    await expect(dialog).toContainText("Sign in to Google Drive to link", { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await page.keyboard.press("Escape");
+  await open();
+  await expect(dialog).toContainText("Your open drawing stays as it is.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveTitle("Plan - Kladodraw");
+  await inUse("This computer");
+  await open();
+  await dialog.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(page).toHaveTitle("Cloud - Kladodraw", { timeout: 15_000 });
+  await back.click();
+  await expect(page).toHaveTitle("Plan - Kladodraw");
+
+  await google.do("trash", id, "true");
+  await expect(async () => {
+    await open();
+    await expect(dialog).toContainText("was not found in Google Drive", { timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(page).toHaveTitle("Plan - Kladodraw");
+});
+
+test("a drawing that may only be viewed can follow links, and change none", async ({ app, google, page }) => {
+  const linked = shape("rectangle", "box", 0, 0, 240, 120, { customData: { linkedDrawing: { name: "Here.kladodraw", storage: "folder" } } });
+  app.prepare({ Here: drawing(rectangle("here")) });
+  const id = await google.share(drawing(linked, shape("ellipse", "dot", 90, 30, 50, 50)), false);
+  await connect(page, app, google);
+  await pick(page, google, id);
+  const at = await placesIn(page, [linked]);
+  await page.mouse.click(...at(30, 20), { button: "right" });
+  const menu = page.locator(".context-menu");
+  await expect(menu.getByRole("button", { name: "Open linked drawing" })).toBeVisible();
+  for (const entry of ["Remove drawing link", "Link to another drawing", "Convert to a custom icon"]) {
+    await expect(menu.getByRole("button", { name: entry })).toHaveCount(0);
+  }
+  await menu.getByRole("button", { name: "Open linked drawing" }).click();
+  await expect(page).toHaveTitle("Here - Kladodraw");
+});
+
+test("an icon made from shapes is uploaded with its picture", async ({ app, google, page }) => {
+  const shapes = [shape("rectangle", "box", 0, 0, 200, 200), shape("ellipse", "dot", 50, 50, 50, 50)];
+  const id = await google.share(drawing(...shapes));
+  await connect(page, app, google);
+  await pick(page, google, id);
+  const at = await placesIn(page, shapes);
+  await page.mouse.click(...at(-100, -50));
+  await page.keyboard.press("ControlOrMeta+a");
+  await chooseFromMenu(page, at(100, 20), "Convert to a custom icon");
+  await page.locator("dialog").getByRole("textbox", { name: "Name" }).fill("Box");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await google.shapes(id)).length, { timeout: 20_000 }).toBe(1);
+  await page.getByTestId("color-top-pick-#ffec99").click();
+  await expect.poll(async () => {
+    const { elements, files } = JSON.parse(await google.do("content", id));
+    const icon = elements.find(({ type }: { type: string }) => type === "image");
+    return Buffer.from(files[icon.fileId].dataURL.split(",")[1], "base64").toString().includes("#ffec99");
+  }, { timeout: 20_000 }).toBe(true);
 });

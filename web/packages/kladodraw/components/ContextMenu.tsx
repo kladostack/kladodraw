@@ -6,12 +6,16 @@ import { t } from "../i18n";
 import "./ContextMenu.scss";
 import type { ShortcutName } from "../actions/shortcuts";
 import { getShortcutFromShortcutName } from "../actions/shortcuts";
+import type { HostMenuItem } from "../types";
 import type { Action } from "../actions/types";
 import type { ActionManager } from "../actions/manager";
 import { useKladodrawAppState, useKladodrawElements } from "./App";
 import React from "react";
 
-export type ContextMenuItem = typeof CONTEXT_MENU_SEPARATOR | Action;
+export type ContextMenuItem =
+  | typeof CONTEXT_MENU_SEPARATOR
+  | Action
+  | HostMenuItem;
 
 export type ContextMenuItems = (ContextMenuItem | false | null | undefined)[];
 
@@ -34,6 +38,7 @@ export const ContextMenu = React.memo(
       if (
         item &&
         (item === CONTEXT_MENU_SEPARATOR ||
+          "onSelect" in item ||
           !item.predicate ||
           item.predicate(
             elements,
@@ -73,6 +78,26 @@ export const ContextMenu = React.memo(
                 return null;
               }
               return <hr key={idx} className="context-menu-item-separator" />;
+            }
+
+            if ("onSelect" in item) {
+              return (
+                <li
+                  key={idx}
+                  onClick={() => !item.disabledReason && onClose(item.onSelect)}
+                >
+                  <button
+                    type="button"
+                    className={clsx("context-menu-item", {
+                      unavailable: item.disabledReason,
+                    })}
+                    aria-disabled={!!item.disabledReason}
+                    title={item.disabledReason}
+                  >
+                    <div className="context-menu-item__label">{item.text}</div>
+                  </button>
+                </li>
+              );
             }
 
             const actionName = item.name;

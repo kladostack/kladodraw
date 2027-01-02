@@ -1,3 +1,5 @@
+import { api } from "../api";
+import type { ShapeIcon } from "./shape-icon";
 import { cleanSvg } from "./svg";
 import { listZip } from "./zip";
 import type { SourceFile } from "./zip";
@@ -9,6 +11,8 @@ export interface Icon {
   width: number;
   height: number;
   dataURL: string;
+  /** Set when the user made the icon from shapes. */
+  shape?: ShapeIcon;
 }
 
 export interface IconSet {
@@ -17,12 +21,12 @@ export interface IconSet {
   icons: Icon[];
 }
 
-const MAX_ICON_BYTES = 1024 * 1024;
+export const MAX_ICON_BYTES = 1024 * 1024;
 const MAX_ICONS = 10_000;
 /** Icons that are read side by side. */
 const AT_ONCE = 64;
 /** Icons that were chosen one by one share this set. */
-const SINGLE_FILES: Pick<IconSet, "id" | "name"> = { id: "my-icons", name: "My icons" };
+export const SINGLE_FILES: Pick<IconSet, "id" | "name"> = { id: "my-icons", name: "My icons" };
 
 const SIZE_IN_NAME = /[_-](16|24|32|48|64|96|128|256|512)(?:x\1)?(?:@(\d)x)?$/;
 /** Folders that only sort one icon by size or format. */
@@ -87,6 +91,8 @@ const toBase64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
+export const svgDataURL = (text: string) => `data:image/svg+xml;base64,${toBase64(new TextEncoder().encode(text))}`;
+
 const PNG_START = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const readImage = (bytes: Uint8Array, vector: boolean): Pick<Icon, "width" | "height" | "dataURL"> | null => {
@@ -95,7 +101,7 @@ const readImage = (bytes: Uint8Array, vector: boolean): Pick<Icon, "width" | "he
     return svg && {
       width: svg.width,
       height: svg.height,
-      dataURL: `data:image/svg+xml;base64,${toBase64(new TextEncoder().encode(svg.text))}`,
+      dataURL: svgDataURL(svg.text),
     };
   }
   if (bytes.length < 24 || PNG_START.some((byte, index) => bytes[index] !== byte)) {
@@ -136,7 +142,8 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte)
 
 /**
  * Turns the chosen files into the sets to save. A ZIP file or a folder becomes a
- * set of its own and replaces an earlier one with the same name.
+ * set of its own and replaces an earlier one with the same name. Icons that the
+ * user made from shapes stay, because no file holds them.
  */
 export const loadIcons = async (files: File[], current: IconSet[]): Promise<{ sets: IconSet[]; skipped: number }> => {
   const sets: IconSet[] = [];
@@ -145,7 +152,9 @@ export const loadIcons = async (files: File[], current: IconSet[]): Promise<{ se
     const result = await readIcons(sources);
     skipped += result.skipped;
     if (result.icons.length) {
-      sets.push({ id: current.find((set) => set.name === name)?.id ?? newId(), name, icons: result.icons });
+      const earlier = current.find((set) => set.name === name);
+      const made = earlier?.icons.filter(({ shape }) => shape) ?? [];
+      sets.push({ id: earlier?.id ?? newId(), name, icons: [...result.icons, ...made] });
     }
   };
 
@@ -174,7 +183,7 @@ export const loadIcons = async (files: File[], current: IconSet[]): Promise<{ se
     skipped += damaged;
     if (icons.length) {
       const names = new Set(icons.map(({ name }) => name));
-      const kept = current.find(({ id }) => id === SINGLE_FILES.id)?.icons.filter(({ name }) => !names.has(name));
+      const kept = current.find(({ id }) => id === SINGLE_FILES.id)?.icons.filter(({ name, shape }) => shape || !names.has(name));
       sets.push({ ...SINGLE_FILES, icons: [...(kept ?? []), ...icons] });
     }
   }
@@ -192,4 +201,12 @@ export const asIconSet = (id: string, value: unknown): IconSet | null => {
   }
   const icons = set.icons.filter((icon) => /^data:image\/(svg\+xml|png);base64,/.test(icon?.dataURL));
   return { id, name: set.name, icons };
+};
+
+export const fetchSets = async () => {
+  const sets = await Promise.all((await api.iconSets()).map(async (id) => asIconSet(id, await api.iconSet(id))));
+  return {
+    sets: sets.filter((set) => set !== null).sort((a, b) => a.name.localeCompare(b.name)),
+    unreadable: sets.some((set) => set === null),
+  };
 };
