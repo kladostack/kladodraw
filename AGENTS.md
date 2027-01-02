@@ -30,7 +30,8 @@ internal/platform/         browser, config folder, app icon, and drives by syste
 internal/update/           the version, and asking GitHub for a newer one
 web/src/                   the page: dialogs, editor, autosave, file format
 web/src/sync/              merging, and finding second files of sync tools
-web/src/icons/             the icons panel, and reading icon files and ZIP files
+web/src/icons/             the icons panel, reading icon files, and icons made from shapes
+web/src/links/             links between drawings, and the way back
 web/src/compat/            opens files of the original project
 web/packages/              the imported drawing engine, never edited by hand
 web/e2e/                   end-to-end tests against the real binary
@@ -135,9 +136,11 @@ Every change to `web/packages` is a patch, because an import replaces the folder
 - The user chooses **This computer** or **Google Drive** with one switch. This
   computer is the default.
 - Each choice shows only its own place. Nothing about Google appears while the
-  folder is in use.
+  folder is in use, except where a link between drawings leads to Google Drive.
 - Switching never moves or copies a drawing. A sign-in is asked for only when the
-  user switches to Google Drive.
+  user switches to Google Drive, or chooses or follows a link to it.
+- Following a link to the other place switches there, after the linked drawing was
+  found. When anything fails, the open drawing stays open.
 
 ### Never lose a drawing
 
@@ -241,7 +244,8 @@ Homebrew. The signing steps run in a public repository only.
 ## Boundaries
 
 - Local folders and Google Drive implement one `Store` interface. The page and
-  the merge code never ask which one is in use.
+  the merge code never ask which one is in use. Only links between drawings name a
+  store, because they can lead to the other one.
 - Code that differs by operating system sits behind a small interface. That
   covers opening the browser, the config folder, and the keychain.
 - GitHub actions are pinned to a commit, and base images to a digest.

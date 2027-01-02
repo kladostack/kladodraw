@@ -1,5 +1,6 @@
 import { zip } from "../../e2e/zip";
-import { asIconSet, pickFiles, readIcons } from "./icon-set";
+import { asIconSet, loadIcons, pickFiles, readIcons, SINGLE_FILES } from "./icon-set";
+import type { Icon } from "./icon-set";
 import { cleanSvg } from "./svg";
 import { listZip } from "./zip";
 import type { SourceFile } from "./zip";
@@ -63,6 +64,13 @@ describe("cleaning SVG", () => {
     expect(cleanSvg(text)!.text).not.toMatch(/alert|example\.com|xhtml/);
   });
 
+  it("keeps fonts that are inside the file, and no others", () => {
+    const withFont = (source: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><style>@font-face { font-family: A; src: url(${source}); }</style><text>A</text></svg>`;
+    expect(cleanSvg(withFont("data:font/woff2;base64,AAAA"))?.text).toContain("data:font/woff2");
+    expect(cleanSvg(withFont("https://example.com/a.woff2"))?.text).not.toContain("example.com");
+  });
+
   it("takes a missing size from the view box", () => {
     const result = cleanSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 30 60"/>`)!;
     expect(result).toMatchObject({ width: 30, height: 60 });
@@ -102,4 +110,22 @@ it("ignores a saved set that it cannot read", () => {
   expect(asIconSet("a", null)).toBeNull();
   expect(asIconSet("a", { name: "A" })).toBeNull();
   expect(asIconSet("a", { name: "A", icons: [null, { dataURL: "https://example.com/a.png" }] })?.icons).toEqual([]);
+});
+
+describe("loading a set again", () => {
+  const made = { name: "Made", category: "", width: 92, height: 92, dataURL: "data:image/svg+xml;base64,AAAA", shape: { outer: "a", shown: {} } } as unknown as Icon;
+  const loaded: Icon = { name: "Old", category: "", width: 1, height: 1, dataURL: made.dataURL };
+  const file = (name: string, content: Uint8Array | string) =>
+    Object.assign(new File([content as BlobPart], name), { arrayBuffer: async () => new TextEncoder().encode(content as string).buffer });
+
+  it("keeps the icons that the user made, and replaces the others", async () => {
+    const folder = Object.assign(file("new.svg", SVG), { webkitRelativePath: "Cloud/new.svg" });
+    const { sets } = await loadIcons([folder], [{ id: "1", name: "Cloud", icons: [loaded, made] }]);
+    expect(sets).toMatchObject([{ id: "1", icons: [{ name: "new" }, { name: "Made" }] }]);
+  });
+
+  it("keeps a made icon when a single file has the same name", async () => {
+    const { sets } = await loadIcons([file("Made.svg", SVG), file("Old.svg", SVG)], [{ ...SINGLE_FILES, icons: [loaded, made] }]);
+    expect(sets[0].icons.map(({ name, shape }) => [name, !!shape])).toEqual([["Made", true], ["Made", false], ["Old", false]]);
+  });
 });

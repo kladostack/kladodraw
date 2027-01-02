@@ -1,3 +1,7 @@
+import {
+  getLinkDecoration,
+  renderLinkTint,
+} from "../element/linkedDrawing";
 import { FRAME_STYLE } from "../constants";
 import { getElementAbsoluteCoords } from "../element";
 
@@ -221,6 +225,11 @@ const _renderStaticScene = ({
 
   const { renderGrid = true, isExporting } = renderConfig;
 
+  const links = isExporting
+    ? undefined
+    : getLinkDecoration(allElementsMap.values(), visibleElements, elementsMap);
+  renderConfig = { ...renderConfig, links };
+
   const [normalizedWidth, normalizedHeight] = getNormalizedCanvasDimensions(
     canvas,
     scale,
@@ -330,6 +339,11 @@ const _renderStaticScene = ({
             renderConfig,
             appState,
           );
+        }
+
+        const linkedObject = links?.tints.get(element.id);
+        if (linkedObject) {
+          renderLinkTint(linkedObject, context, elementsMap, appState);
         }
 
         const boundTextElement = getBoundTextElement(element, elementsMap);

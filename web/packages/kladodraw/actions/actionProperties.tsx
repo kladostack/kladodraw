@@ -1,7 +1,12 @@
 import { isPathALoop } from "../shapes";
 import { canChangeRoundness } from "../scene/comparisons";
 import { isAutoCurve } from "../element/autoCurve";
-import { isImageElement, keepsColors } from "../element/typeChecks";
+import {
+  isImageElement,
+  isShapeIcon,
+  keepsColors,
+  styleTypeOf,
+} from "../element/typeChecks";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppClassProperties, AppState, Primitive } from "../types";
 import type { CaptureUpdateActionType } from "../store";
@@ -296,7 +301,7 @@ export const actionChangeStrokeColor = register({
           elements,
           appState,
           (el) => {
-            return hasStrokeColor(el.type)
+            return hasStrokeColor(styleTypeOf(el))
               ? newElementWith(el, {
                   strokeColor: value.currentItemStrokeColor,
                 })
@@ -1354,7 +1359,7 @@ export const actionChangeRoundness = register({
   perform: (elements, appState, value) => {
     return {
       elements: changeProperty(elements, appState, (el) => {
-        if (isElbowArrow(el) || isAutoCurve(el)) {
+        if (isElbowArrow(el) || isAutoCurve(el) || isShapeIcon(el)) {
           return el;
         }
 

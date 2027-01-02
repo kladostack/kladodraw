@@ -82,6 +82,8 @@ func TestEveryAPICallNeedsTheToken(t *testing.T) {
 		{"GET", "/api/drawings/a.kladodraw/newer"}, {"PUT", "/api/tabs/a"}, {"DELETE", "/api/tabs/a"},
 		{"GET", "/api/google"}, {"POST", "/api/google/sign-in"},
 		{"POST", "/api/google/use"}, {"POST", "/api/google/disconnect"}, {"POST", "/api/updates"},
+		{"GET", "/api/storages/folder/drawings"}, {"GET", "/api/storages/folder/drawings/a.kladodraw"},
+		{"PUT", "/api/storages/folder/drawings/a.kladodraw"},
 	}
 	for _, call := range calls {
 		for _, token := range []string{"", "Bearer ", "Bearer wrong", a.server.token} {

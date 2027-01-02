@@ -19,6 +19,8 @@ import { RenameDialog } from "./components/RenameDialog";
 import { ORIGINAL_EXTENSIONS } from "./compat/original-format";
 import { EMPTY_DRAWING, importDrawing, parseDrawing } from "./drawing";
 import type { Scene } from "./drawing";
+import { isFull, renameIn } from "./links/trail";
+import type { Step, Trail, View } from "./links/trail";
 import { createUnder, nameOf, titleFromFile, titleOf } from "./names";
 
 type Dialog =
@@ -46,6 +48,7 @@ let nextId = 1;
 
 export const App = () => {
   const [state, setState] = useState<AppState | null>(null);
+  const stateRef = useRef<AppState | null>(null);
   const [drawing, setDrawing] = useState<OpenDrawing | null>(null);
   const [theme, setTheme] = useState<Theme>(preferredTheme);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -71,10 +74,10 @@ export const App = () => {
   }, []);
 
   const load = useCallback(
-    async (name: string) => {
+    async (name: string, trail: Trail = [], view?: OpenDrawing["view"]) => {
       const { content, revision, state: stored, readOnly } = await api.read(name);
       const parsed = parseDrawing(content);
-      show({ id: nextId++, name, revision, content, parsed, status: { state: stored, readOnly } });
+      show({ id: nextId++, name, revision, content, parsed, status: { state: stored, readOnly }, trail, view });
       setDialog(null);
       await api.updateSettings({ lastDrawing: name });
     },
@@ -88,6 +91,78 @@ export const App = () => {
     },
     [load, settle],
   );
+
+  /** Changes where the drawings are, for a link that leads to the other place. */
+  const selectStorage = useCallback(async (storage: Storage) => {
+    const next = storage === "drive" ? await api.useDrive() : await api.chooseFolder(stateRef.current!.folder, false);
+    setPlace(next.placeId);
+    stateRef.current = next;
+    setState(next);
+  }, []);
+
+  const isMoving = useRef(false);
+  /** One move at a time, because a second click can come while a drawing loads. */
+  const move = useCallback(
+    async (to: Omit<Step, "view">, trail: Trail, view: OpenDrawing["view"], here: View) => {
+      if (isMoving.current) {
+        return;
+      }
+      isMoving.current = true;
+      try {
+        await settle();
+        const { storage } = stateRef.current!;
+        if (to.storage === storage) {
+          await load(to.name, trail, view);
+          return;
+        }
+        // Nothing changes when the drawing cannot be opened there.
+        await api.checkIn(to.storage, to.name);
+        await settle();
+        const from = drawingRef.current!;
+        // The open drawing belongs to the old place, so it must not save to the new one.
+        autosave.current?.stop();
+        show(null);
+        try {
+          await selectStorage(to.storage);
+          await load(to.name, trail, view);
+        } catch (error) {
+          await selectStorage(storage);
+          await load(from.name, from.trail, here);
+          throw new Error(error instanceof Error ? error.message : "The linked drawing could not be opened.");
+        }
+      } catch (error) {
+        if (!drawingRef.current) {
+          report(error); // not even the earlier drawing opened, so the list follows
+          return;
+        }
+        throw error;
+      } finally {
+        isMoving.current = false;
+      }
+    },
+    [load, report, settle, show, selectStorage],
+  );
+
+  const follow = async (to: Omit<Step, "view">, here: View) => {
+    const { name, trail } = drawingRef.current!;
+    if (!isFull(trail)) {
+      await move(to, [...trail, { name, storage: stateRef.current!.storage, view: here }], "fit", here);
+    }
+  };
+
+  const goBack = async (index: number, here: View) => {
+    const { trail } = drawingRef.current!;
+    const { name, view } = trail[index];
+    await move(trail[index], trail.slice(0, index), view, here).catch((error) => {
+      if (error instanceof ApiError && error.code === "not-found") {
+        const current = drawingRef.current!;
+        show({ ...current, trail: current.trail.filter((_, step) => step !== index) });
+        report(new Error(`${titleOf(name)} is not here any more. It may have been renamed, deleted, or moved to another place.`));
+      } else {
+        throw error;
+      }
+    });
+  };
 
   const createFrom = useCallback(
     async (title: string, content: string) => {
@@ -115,6 +190,7 @@ export const App = () => {
       autosave.current?.stop();
       show(null);
       setPlace(next.placeId);
+      stateRef.current = next;
       setState(next);
       if (!next.place) {
         setDialog({ kind: "folder" });
@@ -281,6 +357,9 @@ export const App = () => {
         show({ ...drawingRef.current!, name: to });
         await api.updateSettings({ lastDrawing: to });
       }
+      if (drawingRef.current) {
+        show({ ...drawingRef.current, trail: renameIn(drawingRef.current.trail, stateRef.current!.storage, from, to) });
+      }
     }
     setDialog(isOpen ? null : { kind: "drawings" });
   };
@@ -320,6 +399,9 @@ export const App = () => {
           onSignIn={() => visitGoogle("again")}
           storageSwitch={storageSwitch}
           onError={report}
+          storage={state?.storage ?? "folder"}
+          onFollow={follow}
+          onBack={goBack}
           isLinkOpen={dialog?.kind === "link"}
           onCloseLink={() => setDialog(null)}
         />

@@ -20,10 +20,14 @@ browser page  <- /api on 127.0.0.1 ->  Go program  ->  Store  ->  local folder
 | `internal/platform` | What differs by operating system |
 | `web/src` | The page, with its dialogs, editor, and autosave |
 | `web/src/sync` | Merging |
+| `web/src/links` | Links between drawings, and the way back |
+| `web/src/icons` | Icon sets, and icons that are made from shapes |
 | `web/packages` | The imported [drawing engine](drawing-engine.md) |
 
-The page and the merge code never ask which store is in use. Code for one operating
-system sits behind a small interface.
+The page and the merge code never ask which store is in use. Links between drawings are
+the exception, because they can lead from one store to the other. They use the calls
+below `/api/storages`, which name the store and work without switching to it. Code for
+one operating system sits behind a small interface.
 
 ## Saving
 
@@ -63,3 +67,21 @@ running copy. It opens the browser and returns nothing private.
 A `.kladodraw` file is JSON with `"type": "kladodraw"`, a list of shapes, and the
 images. The format is a public contract. A newer version opens every older file, and
 fields that a version does not know are kept when it saves.
+
+Two features keep their data in the `customData` of a shape. A version that does not
+know them shows a normal shape or picture.
+
+| Field | Meaning |
+|---|---|
+| `linkedDrawing.name` | The file name of the linked drawing |
+| `linkedDrawing.storage` | `folder` or `drive`, when the linked drawing is in the other place. Otherwise it is left out |
+| `linkedDrawing.part` | `group` when the link belongs to the whole group, and `label` for a text that was added below an object |
+| `shapeIcon.outer` | The ID of the outer shape of an icon that was made from shapes |
+| `shapeIcon.shown` | The stroke, the background, and the other properties that the picture shows |
+| `shapeIcon.file` | The ID of that picture |
+
+An icon made from shapes is an image with an SVG file, and the SVG file holds the
+original shapes. The chosen properties are in the normal fields of the image, such as
+`strokeColor`. When they differ from `shapeIcon.shown`, the page draws the picture
+again from the original shapes. The ID of a picture is a hash of its content, so two
+copies of the app reach the same result.

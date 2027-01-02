@@ -347,3 +347,14 @@ export const isBounds = (box: unknown): box is Bounds =>
  */
 export const keepsColors = (element: KladodrawElement) =>
   element.type === "image" && element.customData?.keepColors === true;
+
+/**
+ * An image that the host made from several shapes. The host draws it again when
+ * its stroke or background changes.
+ */
+export const isShapeIcon = (element: KladodrawElement) =>
+  element.type === "image" && !!element.customData?.shapeIcon;
+
+/** The type that decides which properties an element offers. */
+export const styleTypeOf = (element: KladodrawElement) =>
+  isShapeIcon(element) ? "rectangle" : element.type;

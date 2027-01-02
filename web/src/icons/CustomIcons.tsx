@@ -3,7 +3,7 @@ import type { ChangeEvent, DragEvent, KeyboardEvent } from "react";
 import { Sidebar, useDoubleTap } from "@kladodraw/kladodraw";
 import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
 import { api } from "../api";
-import { asIconSet, loadIcons } from "./icon-set";
+import { fetchSets, loadIcons } from "./icon-set";
 import type { Icon, IconSet } from "./icon-set";
 import { ICON_TYPE } from "./place";
 
@@ -14,14 +14,6 @@ const TITLE = "Custom Icons";
 const PAGE = 120;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
-
-const fetchSets = async () => {
-  const sets = await Promise.all((await api.iconSets()).map(async (id) => asIconSet(id, await api.iconSet(id))));
-  return {
-    sets: sets.filter((set) => set !== null).sort((a, b) => a.name.localeCompare(b.name)),
-    unreadable: sets.some((set) => set === null),
-  };
-};
 
 const byCategory = (icons: Icon[]) => {
   const groups = new Map<string, Icon[]>();
@@ -62,7 +54,7 @@ const Grid = ({ icons, picked, onPick, onDrag }: { icons: Icon[] } & Picking) =>
               onDrag(icon);
             }}
           >
-            <img src={icon.dataURL} alt="" draggable={false} />
+            <img src={icon.dataURL} className={icon.shape && "made"} alt="" draggable={false} />
           </button>
         ))}
       </div>
@@ -128,9 +120,11 @@ interface Props {
   onDrag: (icon: Icon) => void;
   /** Adds the icon in the middle of the canvas. */
   onAdd: (icon: Icon) => void;
+  /** Changes when an icon was added somewhere else. */
+  version: number;
 }
 
-const Panel = ({ editor, onDrag, onAdd }: Props) => {
+const Panel = ({ editor, onDrag, onAdd, version }: Props) => {
   const isDoubleTap = useDoubleTap();
   const [picked, setPicked] = useState<Icon | null>(null);
   const [sets, setSets] = useState<IconSet[] | null>(null);
@@ -160,7 +154,7 @@ const Panel = ({ editor, onDrag, onAdd }: Props) => {
 
   useEffect(() => {
     void run(refresh);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Another tool or a selection takes the place of the icon.
   useEffect(

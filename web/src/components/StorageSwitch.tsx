@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import type { AppState } from "../api";
+import type { Storage } from "../api";
 
-export type Storage = AppState["storage"];
+export type { Storage };
 
 const icon = (shapes: ReactNode) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -23,6 +23,8 @@ const STORAGES: readonly { storage: Storage; label: string; hint: string; icon: 
     icon: icon(<path d="M7 18.5a4.25 4.25 0 0 1-.4-8.5 5.75 5.75 0 0 1 11-.5 4.5 4.5 0 0 1-.6 9z" />),
   },
 ];
+
+export const labelOf = (storage: Storage) => STORAGES.find((known) => known.storage === storage)!.label;
 
 interface Props {
   storage: Storage;

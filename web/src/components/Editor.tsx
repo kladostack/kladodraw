@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, ReactNode } from "react";
 import { DefaultSidebar, Kladodraw, MainMenu, useHandleLibrary } from "@kladodraw/kladodraw";
-import type { KladodrawImperativeAPI } from "@kladodraw/kladodraw/types";
-import { api } from "../api";
-import type { StorageState, StorageStatus, Theme } from "../api";
+import type { NonDeletedKladodrawElement } from "@kladodraw/kladodraw/element/types";
+import type { KladodrawImperativeAPI, NormalizedZoomValue } from "@kladodraw/kladodraw/types";
+import { api, ApiError } from "../api";
+import type { Storage, StorageState, StorageStatus, Theme } from "../api";
 import { Autosave } from "../autosave";
 import type { Conflict, SaveStatus } from "../autosave";
 import { fingerprintOf, hasShapes, linkOf, serializeDrawing, withLink } from "../drawing";
@@ -15,8 +16,23 @@ import { SideBar } from "./SideBar";
 import { CustomIcons } from "../icons/CustomIcons";
 import { toPageLink } from "../link";
 import { LinkDialog } from "./LinkDialog";
-import { titleOf } from "../names";
+import { titleFromFile, titleOf } from "../names";
+import { LinkLayer } from "../links/LinkLayer";
+import { removeLink, setLink as linkTo, targetAt, wordsOn } from "../links/linked-drawing";
+import type { Target } from "../links/linked-drawing";
+import { isFull, MAX_STEPS } from "../links/trail";
+import type { Trail, View } from "../links/trail";
+import { ChooseDrawingDialog, CreateLinkedDialog } from "./LinkDrawingDialog";
+import { GoogleDialog } from "./GoogleDialog";
+import type { GoogleVisit } from "./GoogleDialog";
+import { Modal } from "./Modal";
+import { labelOf } from "./StorageSwitch";
 import { ICON_TYPE, placeIcon } from "../icons/place";
+import { convertToIcon } from "../icons/convert";
+import type { Section } from "../icons/convert";
+import { ConvertDialog } from "../icons/ConvertDialog";
+import { keepIconsDrawn } from "../icons/restyle";
+import { findOuter, ONE_OUTER_SHAPE, selectionAt } from "../icons/shape-icon";
 
 export interface OpenDrawing {
   /** Changes when another file is opened, and stays when this one is renamed. */
@@ -26,7 +42,33 @@ export interface OpenDrawing {
   content: string;
   parsed: ReturnType<typeof parseDrawing>;
   status: StorageStatus;
+  /** What to show first. Without it, the shapes are centered. */
+  view?: View | "fit";
+  /** The drawings that led here through links. */
+  trail: Trail;
 }
+
+type LinkDialogState =
+  | { kind: "choose" | "create"; target: Target; storage: Storage }
+  | { kind: "missing"; target: Target }
+  | { kind: "sign-in"; retry: () => void }
+  /** `before` comes back when the user does not finish. */
+  | { kind: "google"; visit: GoogleVisit; tab: Window | null; before: LinkDialogState; onDone: (drawing?: string) => void };
+
+type LinkAction = "open" | "edit" | "choose" | "create" | "remove";
+
+/** The menu of an object. `isLinked` tells when an entry is shown. */
+const LINK_MENU: readonly { action: LinkAction; text: string; isLinked: boolean; inViewOnly?: boolean; needsText?: boolean }[] = [
+  { action: "choose", text: "Link to a drawing", isLinked: false },
+  { action: "create", text: "Create and link a new drawing", isLinked: false },
+  { action: "open", text: "Open linked drawing", isLinked: true, inViewOnly: true },
+  { action: "edit", text: "Edit link text", isLinked: true, needsText: true },
+  { action: "choose", text: "Link to another drawing", isLinked: true },
+  { action: "remove", text: "Remove drawing link", isLinked: true },
+];
+
+/** Keeps a fitted drawing clear of the toolbar, the title, and the back buttons. */
+const FIT_OFFSETS = { top: 90, right: 30, bottom: 120, left: 30 };
 
 export type MenuAction = "drawings" | "new" | "import" | "rename" | "link" | "backups" | "copy" | "about";
 
@@ -122,6 +164,12 @@ interface Props {
   onSignIn: () => void;
   storageSwitch: ReactNode;
   onError: (error: unknown) => void;
+  /** Opens a linked drawing. Rejects when it cannot be opened. */
+  onFollow: (to: { name: string; storage: Storage }, here: View) => Promise<void>;
+  /** Goes back to this step of the trail. Rejects when it cannot be opened. */
+  onBack: (step: number, here: View) => Promise<void>;
+  /** Where the open drawing is. */
+  storage: Storage;
   isLinkOpen: boolean;
   onCloseLink: () => void;
 }
@@ -145,6 +193,12 @@ export const Editor = (props: Props) => {
   const latest = useRef(props);
   latest.current = props;
   const shownTheme = useRef(theme);
+  const [linkDialog, setLinkDialog] = useState<LinkDialogState | null>(null);
+  /** The shapes to convert, while the dialog is open. */
+  const [converting, setConverting] = useState<readonly string[] | null>(null);
+  const [iconsVersion, setIconsVersion] = useState(0);
+  const readOnlyRef = useRef(isReadOnly);
+  readOnlyRef.current = isReadOnly;
 
   useEffect(() => {
     const { parsed, revision, content } = drawing;
@@ -236,14 +290,138 @@ export const Editor = (props: Props) => {
 
   useHandleLibrary({ kladodrawAPI: editor, adapter: libraryAdapter, validateLibraryUrl: () => false });
 
+  useEffect(() => (editor ? keepIconsDrawn(editor) : undefined), [editor]);
+
+  useEffect(() => {
+    if (!editor || drawing.view !== "fit") {
+      return;
+    }
+    const stop = editor.onChange((elements, { isLoading }) => {
+      if (isLoading) {
+        return;
+      }
+      stop();
+      const shapes = elements.filter(({ isDeleted }) => !isDeleted);
+      if (shapes.length) {
+        const panel = canvasRef.current?.querySelector(".sidebar")?.getBoundingClientRect().width ?? 0;
+        editor.scrollToContent(shapes, {
+          fitToViewport: true,
+          maxZoom: 1,
+          animate: false,
+          canvasOffsets: { ...FIT_OFFSETS, right: FIT_OFFSETS.right + panel },
+        });
+      }
+    });
+    return stop;
+  }, [editor, drawing.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const follow = async (target: Target) => {
+    if (isFull(drawing.trail)) {
+      editor!.setToast({ message: `You followed ${MAX_STEPS} links. Go back first to follow another one.`, duration: 5000, closable: true });
+      return;
+    }
+    const to = { name: target.name, storage: target.storage ?? props.storage };
+    await travel(to, (here) => props.onFollow(to, here), () => void follow(target), () => setLinkDialog({ kind: "missing", target }));
+  };
+
+  const goBack = (step: number) =>
+    void travel(drawing.trail[step], (here) => props.onBack(step, here), () => goBack(step));
+
+  /** Moves to another drawing. The user stays here when that does not work. */
+  const travel = async (
+    to: { name: string; storage: Storage },
+    go: (here: View) => Promise<void>,
+    retry: () => void,
+    onMissing?: () => void,
+  ) => {
+    const { scrollX, scrollY, zoom } = editor!.getAppState();
+    if (to.storage !== props.storage) {
+      editor!.setToast({ message: `Opening ${titleOf(to.name)} in ${labelOf(to.storage)}`, duration: Infinity });
+    }
+    try {
+      await go({ scrollX, scrollY, zoom: zoom.value });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : "";
+      if (code === "not-found" && onMissing) {
+        onMissing();
+      } else if (code === "sign-in") {
+        setLinkDialog({ kind: "sign-in", retry });
+      } else {
+        props.onError(error);
+      }
+    } finally {
+      editor!.setToast(null);
+    }
+  };
+
+  /** Call it from a click, or the browser blocks the new tab. */
+  const visitGoogle = (visit: GoogleVisit, before: LinkDialogState, onDone: (drawing?: string) => void) =>
+    setLinkDialog({ kind: "google", visit, tab: window.open("about:blank"), before, onDone });
+
+  const onLinkAction = (action: LinkAction, target: Target) => {
+    const actions: Record<LinkAction, () => void> = {
+      open: () => void follow(target),
+      edit: () => {
+        const text = editor!.getSceneElements().find(({ id }) => id === target.textId);
+        if (text?.type === "text") {
+          editor!.editText(text);
+        }
+      },
+      choose: () => setLinkDialog({ kind: "choose", target, storage: target.storage ?? props.storage }),
+      create: () => setLinkDialog({ kind: "create", target, storage: props.storage }),
+      remove: () => removeLink(editor!, target),
+    };
+    actions[action]();
+  };
+  const linkActionRef = useRef(onLinkAction);
+  linkActionRef.current = onLinkAction;
+
+  const saveDrawingLink = (target: Target, name: string, storage: Storage) => {
+    setLinkDialog(null);
+    void linkTo(editor!, target, name, storage === props.storage ? undefined : storage).catch(props.onError);
+  };
+
+  const convert = async (ids: readonly string[], name: string, section: Section) => {
+    const { isReplaced } = await convertToIcon(editor!, ids, name, section);
+    setConverting(null);
+    setIconsVersion((version) => version + 1);
+    editor!.setToast({
+      message: isReplaced
+        ? `${name} was added to Custom Icons.`
+        : `${name} was added to Custom Icons. The shapes stay, because they changed in the meantime.`,
+      duration: 4000,
+    });
+  };
+
   // The engine compares its props, so they stay the same between renders. Without
   // this every status change would render the whole editor again.
   const callbacks = useMemo(
     () => ({
       initialData: {
         ...drawing.parsed.data,
-        appState: { ...drawing.parsed.data.appState, theme },
-        scrollToContent: true,
+        appState: {
+          ...drawing.parsed.data.appState,
+          theme,
+          ...(typeof drawing.view === "object" && { ...drawing.view, zoom: { value: drawing.view.zoom as NormalizedZoomValue } }),
+        },
+        scrollToContent: typeof drawing.view !== "object",
+      },
+      getElementMenuItems: (element: NonDeletedKladodrawElement, point: { x: number; y: number }) => {
+        const target = targetAt(editorRef.current!, element, point);
+        const links = LINK_MENU.filter(
+          ({ isLinked, inViewOnly, needsText }) =>
+            isLinked === !!target.name && (inViewOnly || !readOnlyRef.current) && (!needsText || target.textId),
+        ).map(({ action, text }) => ({ text, onSelect: () => linkActionRef.current(action, target) }));
+        const shapes = readOnlyRef.current ? [] : selectionAt(editorRef.current!, element);
+        if (shapes.length < 2) {
+          return links;
+        }
+        const convert = {
+          text: "Convert to a custom icon",
+          onSelect: () => setConverting(shapes.map(({ id }) => id)),
+          disabledReason: findOuter(shapes) ? undefined : ONE_OUTER_SHAPE,
+        };
+        return [...links, convert];
       },
       onChange: (elements: Scene["elements"], appState: Scene["appState"], files: Scene["files"]) => {
         autosaveRef.current?.change({ elements, appState, files });
@@ -404,11 +582,21 @@ export const Editor = (props: Props) => {
             {editor && !isReadOnly && (
               <CustomIcons
                 editor={editor}
+                version={iconsVersion}
                 onDrag={onDragIcon}
                 onAdd={(icon) => addIcon(icon, editor.getInsertPosition())}
               />
             )}
           </Kladodraw>
+          {editor && <LinkLayer editor={editor} area={canvasRef} storage={props.storage} onFollow={(target) => void follow(target)} />}
+          {drawing.trail.length > 0 && (
+            <div className="back">
+              <BackButton label={`Back to ${titleOf(drawing.trail[drawing.trail.length - 1].name)}`} path="M15 5l-7 7 7 7" onClick={() => goBack(drawing.trail.length - 1)} />
+              {drawing.trail.length > 1 && (
+                <BackButton label={`Back to the first drawing, ${titleOf(drawing.trail[0].name)}`} path="M18 5l-7 7 7 7M6 5v14" onClick={() => goBack(0)} />
+              )}
+            </div>
+          )}
           <div className="storage">{props.storageSwitch}</div>
           <div className="title">
             <button type="button" title="Show all drawings" onClick={() => onMenu("drawings")}>
@@ -431,10 +619,87 @@ export const Editor = (props: Props) => {
         </div>
         {editor && !isReadOnly && <SideBar editor={editor} />}
       </div>
+      {linkDialog?.kind === "choose" && (
+        <ChooseDrawingDialog
+          open={linkDialog.storage === props.storage ? props.currentName() : ""}
+          storage={linkDialog.storage}
+          onStorage={(storage) => setLinkDialog({ ...linkDialog, storage })}
+          onSignIn={() => visitGoogle("connect", linkDialog, () => setLinkDialog(linkDialog))}
+          onPick={() =>
+            visitGoogle("pick", linkDialog, (name) => (name ? saveDrawingLink(linkDialog.target, name, "drive") : setLinkDialog(linkDialog)))
+          }
+          onChoose={(name) => saveDrawingLink(linkDialog.target, name, linkDialog.storage)}
+          onClose={() => setLinkDialog(null)}
+        />
+      )}
+      {linkDialog?.kind === "create" && (
+        <CreateLinkedDialog
+          title={titleFromFile(`${wordsOn(editor!, linkDialog.target)}.kladodraw`)}
+          storage={linkDialog.storage}
+          onStorage={(storage) => setLinkDialog({ ...linkDialog, storage })}
+          onSignIn={() => visitGoogle("connect", linkDialog, () => setLinkDialog(linkDialog))}
+          onCreated={(name) => saveDrawingLink(linkDialog.target, name, linkDialog.storage)}
+          onClose={() => setLinkDialog(null)}
+        />
+      )}
+      {linkDialog?.kind === "google" && (
+        <GoogleDialog
+          visit={linkDialog.visit}
+          tab={linkDialog.tab}
+          onDone={linkDialog.onDone}
+          onClose={() => setLinkDialog(linkDialog.before)}
+        />
+      )}
+      {linkDialog?.kind === "sign-in" && (
+        <Modal title="Sign in to open this drawing" onClose={() => setLinkDialog(null)}>
+          <p>The drawing is in Google Drive, and Kladodraw is not signed in there. Your open drawing stays as it is.</p>
+          <footer>
+            <button type="button" onClick={() => setLinkDialog(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                visitGoogle("connect", linkDialog, () => {
+                  setLinkDialog(null);
+                  linkDialog.retry();
+                })
+              }
+            >
+              Sign in with Google
+            </button>
+          </footer>
+        </Modal>
+      )}
+      {linkDialog?.kind === "missing" && (
+        <Modal title="The linked drawing was not found" onClose={() => setLinkDialog(null)}>
+          <p role="alert">
+            <strong>{titleOf(linkDialog.target.name)}</strong> was not found in {labelOf(linkDialog.target.storage ?? props.storage)}. It may have been renamed, deleted, or moved to
+            another place.
+          </p>
+          {!isReadOnly && (
+            <footer>
+              <button type="button" className="primary" onClick={() => onLinkAction("choose", linkDialog.target)}>
+                Choose a drawing
+              </button>
+            </footer>
+          )}
+        </Modal>
+      )}
+      {converting && <ConvertDialog onConvert={(name, section) => convert(converting, name, section)} onClose={() => setConverting(null)} />}
       {props.isLinkOpen && <LinkDialog link={link} onSave={saveLink} onClose={props.onCloseLink} />}
     </div>
   );
 };
+
+const BackButton = ({ label, path, onClick }: { label: string; path: string; onClick: () => void }) => (
+  <button type="button" title={label} aria-label={label} onClick={onClick}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  </button>
+);
 
 /** Works without the app, because the browser saves the file itself. */
 const download = (title: string, content: string | null | undefined) => {

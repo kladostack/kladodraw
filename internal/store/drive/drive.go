@@ -486,6 +486,13 @@ func (s *Store) SignedOut() bool {
 	return s.state == store.SignIn
 }
 
+// Offline reports whether Google Drive could not be reached the last time.
+func (s *Store) Offline() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state == store.Offline
+}
+
 func (s *Store) waiting() []string {
 	var ids []string
 	for id, e := range s.files.Entries {

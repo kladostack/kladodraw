@@ -4,6 +4,8 @@ const TOKEN_KEY = "kladodraw-token";
 
 export const EXTENSION = ".kladodraw";
 
+export type Storage = "folder" | "drive";
+
 export type Theme = "light" | "dark";
 
 export interface AppState {
@@ -12,7 +14,7 @@ export interface AppState {
   theme: Theme | "";
   /** The folder of the last run, when it cannot be opened now. */
   savedFolder?: string;
-  storage: "folder" | "drive";
+  storage: Storage;
   /** Where the drawings are, for the user. Empty when that has to be chosen. */
   place: string;
   placeId: string;
@@ -146,6 +148,7 @@ const statusOf = (response: Response): StorageStatus => ({
   state: (response.headers.get("X-State") ?? "") as StorageState,
   readOnly: response.headers.has("X-Read-Only"),
 });
+const storagePath = (storage: Storage) => `/api/storages/${storage}/drawings`;
 const drawingPath = (name: string) => `/api/drawings/${encodeURIComponent(name)}`;
 
 export const api = {
@@ -175,6 +178,15 @@ export const api = {
     const response = await request("GET", `${drawingPath(name)}/revision`);
     return { revision: revisionOf(response), ...statusOf(response) };
   },
+  /** The next three work in either storage, also in the one that is not in use. */
+  listIn: async (storage: Storage) => {
+    const response = await request("GET", storagePath(storage));
+    return { drawings: (await response.json()) as Drawing[], isOffline: response.headers.get("X-State") === "offline" };
+  },
+  /** Rejects when the drawing cannot be opened there. */
+  checkIn: (storage: Storage, name: string) => request("GET", `${storagePath(storage)}/${encodeURIComponent(name)}`),
+  createIn: (storage: Storage, name: string, content: string) =>
+    request("PUT", `${storagePath(storage)}/${encodeURIComponent(name)}`, { body: content }),
   remove: (name: string, base: string) => request("DELETE", drawingPath(name), { headers: { "If-Match": base } }),
   backups: (name: string) => json<Backup[]>("GET", `${drawingPath(name)}/backups`),
   backup: async (name: string, id: string) => (await request("GET", `${drawingPath(name)}/backups/${id}`)).text(),

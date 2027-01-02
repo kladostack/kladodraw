@@ -73,6 +73,9 @@ import { getLineHeightInPx } from "../element/textMeasurements";
 export const IMAGE_INVERT_FILTER =
   "invert(100%) hue-rotate(180deg) saturate(1.25)";
 
+/** The dark theme inverts it to a light blue. */
+const LINK_TEXT_COLOR = "#1864ab";
+
 const defaultAppState = getDefaultAppState();
 
 const isPendingImageElement = (
@@ -146,6 +149,7 @@ export interface KladodrawElementWithCanvas {
   imageCrop: KladodrawImageElement["crop"] | null;
   containingFrameOpacity: number;
   boundTextCanvas: HTMLCanvasElement;
+  isLinkText: boolean;
 }
 
 const cappedElementCanvasSize = (
@@ -342,6 +346,7 @@ const generateElementCanvas = (
     boundTextCanvas,
     angle: element.angle,
     imageCrop: isImageElement(element) ? element.crop : null,
+    isLinkText: !!renderConfig.links?.texts.has(element.id),
   };
 };
 
@@ -482,7 +487,8 @@ const drawElementOnCanvas = (
         context.canvas.setAttribute("dir", rtl ? "rtl" : "ltr");
         context.save();
         context.font = getFontString(element);
-        context.fillStyle = element.strokeColor;
+        const isLinkText = renderConfig.links?.texts.has(element.id);
+        context.fillStyle = isLinkText ? LINK_TEXT_COLOR : element.strokeColor;
         context.textAlign = element.textAlign as CanvasTextAlign;
 
         // Canvas does not support multiline text by default
@@ -512,6 +518,21 @@ const drawElementOnCanvas = (
             horizontalOffset,
             index * lineHeightPx + verticalOffset,
           );
+          if (isLinkText) {
+            const width = context.measureText(lines[index]).width;
+            const left =
+              element.textAlign === "center"
+                ? horizontalOffset - width / 2
+                : element.textAlign === "right"
+                ? horizontalOffset - width
+                : horizontalOffset;
+            context.fillRect(
+              left,
+              index * lineHeightPx + verticalOffset + element.fontSize * 0.12,
+              width,
+              Math.max(1, element.fontSize / 16),
+            );
+          }
         }
         context.restore();
         if (shouldTemporarilyAttach) {
@@ -554,6 +575,8 @@ const generateElementWithCanvas = (
     prevElementWithCanvas.theme !== appState.theme ||
     prevElementWithCanvas.boundTextElementVersion !== boundTextElementVersion ||
     prevElementWithCanvas.imageCrop !== imageCrop ||
+    prevElementWithCanvas.isLinkText !==
+      !!renderConfig.links?.texts.has(element.id) ||
     prevElementWithCanvas.containingFrameOpacity !== containingFrameOpacity ||
     // since we rotate the canvas when copying from cached canvas, we don't
     // regenerate the cached canvas. But we need to in case of labels which are
@@ -716,7 +739,9 @@ export const renderElement = (
     getContainingFrame(element, elementsMap),
     renderConfig.elementsPendingErasure,
     renderConfig.pendingFlowchartNodes,
-    reduceAlphaForSelection ? DEFAULT_REDUCED_GLOBAL_ALPHA : 1,
+    reduceAlphaForSelection || renderConfig.links?.dimmed.has(element.id)
+      ? DEFAULT_REDUCED_GLOBAL_ALPHA
+      : 1,
   );
 
   switch (element.type) {

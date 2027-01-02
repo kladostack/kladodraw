@@ -600,7 +600,22 @@ export interface KladodrawProps {
    * it, so that it never replaces the drawing which is open now.
    */
   onSceneFile?: (file: File) => void;
+  /**
+   * Adds entries to the menu of an element. With it, a right click inside a shape
+   * without a background opens the menu of the shape as well.
+   */
+  getElementMenuItems?: (
+    element: NonDeletedKladodrawElement,
+    point: { x: number; y: number },
+  ) => HostMenuItem[];
 }
+
+export type HostMenuItem = {
+  text: string;
+  onSelect: () => void;
+  /** greys the entry out, and is shown as its tooltip */
+  disabledReason?: string;
+};
 
 export type SceneData = {
   elements?: ImportedDataState["elements"];
@@ -801,6 +816,8 @@ export interface KladodrawImperativeAPI {
   resetCursor: InstanceType<typeof App>["resetCursor"];
   toggleSidebar: InstanceType<typeof App>["toggleSidebar"];
   getInsertPosition: InstanceType<typeof App>["getInsertPosition"];
+  editText: InstanceType<typeof App>["editText"];
+  loadFiles: InstanceType<typeof App>["loadFiles"];
   /**
    * Disables rendering of frames (including element clipping), but currently
    * the frames are still interactive in edit mode. As such, this API should be
